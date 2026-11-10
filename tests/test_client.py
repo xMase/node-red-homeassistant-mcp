@@ -185,3 +185,13 @@ async def test_basic_mode_does_not_refresh_on_401():
     with pytest.raises(NRAuthError):
         await c.get_flows()
     await c.close()
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_post_flows_uses_nodes_deployment_type():
+    route = respx.post("http://nr.test/flows").mock(return_value=httpx.Response(200, json={"rev": "r2"}))
+    c = make_client()
+    await c.post_flows([], "r")
+    assert route.calls.last.request.headers["Node-RED-Deployment-Type"] == "nodes"
+    await c.close()

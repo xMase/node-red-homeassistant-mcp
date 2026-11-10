@@ -125,7 +125,7 @@ class NRClient:
     async def post_flows(self, flows: list[dict], rev: str) -> str:
         headers = {
             "Node-RED-API-Version": "v2",
-            "Node-RED-Deployment-Type": "full",
+            "Node-RED-Deployment-Type": "nodes",
             "Content-Type": "application/json",
         }
         r = await self._do("POST", "/flows", json={"rev": rev, "flows": flows}, headers=headers)
