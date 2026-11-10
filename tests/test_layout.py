@@ -357,6 +357,16 @@ def test_pack_respects_ungrouped_nodes():
         assert not geometry._overlap(geometry.node_rect(g), ur)
 
 
+def test_pack_rechecks_block_after_shifting_past_ungrouped_bands():
+    fl = _col_flows(4) + [{"id": f"u{y}", "type": "debug", "z": "t", "x": 100, "y": y, "wires": []}
+                          for y in (150, 380)]  # the shifted block would cover the later bands
+    out = layout.pack_groups(fl, "t")
+    found = {f["code"] for f in geometry.new_findings(fl, out)}
+    assert not found & {"stray-in-group", "node-overlap"}
+    for u in (n for n in fl if n["id"].startswith("u")):
+        assert next(n for n in out if n["id"] == u["id"]) == u
+
+
 def test_pack_columns_param():
     out = layout.pack_groups(_col_flows(), "t", columns=3)
     assert len({n["x"] for n in out if n["type"] == "group"}) == 3

@@ -308,10 +308,12 @@ def pack_groups(flows: list[dict], container_id: str, order: str = "current",
     _, slots, widths, bw, bh = best
     ox = max(min(r[0] for _, r in items), 0)  # the packed block must stay on the canvas
     oy = max(min(r[1] for _, r in items), 0)
-    block = (ox - MARGIN, oy - MARGIN, ox + bw + MARGIN, oy + bh + MARGIN)
-    hit = [r for m in out if m.get("z") == container_id and m.get("type") != "group"
-           and (m.get("g") or None) == parent and (r := geometry.node_rect(m)) and geometry._overlap(block, r)]
-    if hit:
+    while True:  # a shift can land on further ungrouped nodes; oy only grows, so this ends
+        block = (ox - MARGIN, oy - MARGIN, ox + bw + MARGIN, oy + bh + MARGIN)
+        hit = [r for m in out if m.get("z") == container_id and m.get("type") != "group"
+               and (m.get("g") or None) == parent and (r := geometry.node_rect(m)) and geometry._overlap(block, r)]
+        if not hit:
+            break
         oy = max(r[3] for r in hit) + MARGIN
     by_id = {m["id"]: m for m in out if "id" in m}
     for (g, r), (k, y) in zip(items, slots):
