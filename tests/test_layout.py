@@ -91,9 +91,32 @@ def test_place_new_avoids_existing_groups():
 
 
 def test_place_new_prefers_ratio_not_tall_column():
-    flows = [{"id": "tA", "type": "tab"}, _grp("g1", 100, 100, 300, 400)]
+    # tall obstacle: a block below would give ~1:1, to the right ~2:1 -> right wins
+    flows = [{"id": "tA", "type": "tab"}, _grp("g1", 100, 100, 300, 600)]
     out = layout.place_new(flows, _chain3())
-    assert all(_rect(n)[0] >= 400 for n in out)
+    assert [(n["x"], n["y"]) for n in out] == [(480, 120), (680, 120), (840, 120)]
+
+
+def test_place_new_wide_short_group_goes_below():
+    # wide-short obstacle: to the right would give a very flat canvas, below is closer to 16:10
+    g = _grp("g1", 100, 100, 600, 100)
+    out = layout.place_new([{"id": "tA", "type": "tab"}, g], _chain3())
+    assert min(_rect(n)[1] for n in out) >= 200
+
+
+def test_place_new_group_without_rect_keeps_members_as_obstacles():
+    a = {"id": "a", "type": "change", "z": "tA", "g": "gn", "x": 100, "y": 100, "wires": [[]]}
+    new = [{"id": "gn", "type": "group", "z": "tA", "nodes": ["a", "b"]}, a,
+           {"id": "b", "type": "change", "z": "tA", "g": "gn", "wires": [[]]}]
+    out = {n["id"]: n for n in layout.place_new([{"id": "tA", "type": "tab"}], new)}
+    assert not geometry._overlap(_rect(out["a"]), _rect(out["b"]))
+
+
+def test_place_new_avoids_members_of_existing_rectless_group():
+    flows = [{"id": "tA", "type": "tab"}, {"id": "g1", "type": "group", "z": "tA", "nodes": ["a"]},
+             {"id": "a", "type": "change", "z": "tA", "g": "g1", "x": 100, "y": 100, "wires": [[]]}]
+    n = layout.place_new(flows, [{"id": "n", "type": "change", "z": "tA", "wires": [[]]}])[0]
+    assert not geometry._overlap(_rect(n), _rect(flows[2]))
 
 
 def test_place_new_into_existing_group_free_slot():

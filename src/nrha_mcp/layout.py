@@ -87,16 +87,8 @@ def columns(nodes: list[dict]) -> dict[str, int]:
     return depth
 
 
-def _hit(a, b) -> bool:
-    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
-
-
 def _snap(v: float) -> int:
     return int(round(v / geometry.GRID) * geometry.GRID)
-
-
-def _has_xy(n: dict) -> bool:
-    return geometry._num(n.get("x")) and geometry._num(n.get("y"))
 
 
 def _free_block(block: list[dict], pad: int, obstacles: list[tuple]) -> None:
@@ -119,7 +111,7 @@ def _free_block(block: list[dict], pad: int, obstacles: list[tuple]) -> None:
         for cx in xs:
             for cy in ys:
                 cand = (cx - MARGIN, cy - MARGIN, cx + w + MARGIN, cy + h + MARGIN)
-                if any(_hit(cand, o) for o in obstacles):
+                if any(geometry._overlap(cand, o) for o in obstacles):
                     continue
                 bw = max(ux2, cx + w) - min(ux1, cx)
                 bh = max(uy2, cy + h) - min(uy1, cy)
@@ -146,7 +138,7 @@ def _join_group(n: dict, group_rect, taken: list[tuple]) -> bool:
         x = math.ceil(ins[0] / g) * g
         while x <= ins[2]:
             r = (x - w / 2 - g, y - h / 2 - g, x + w / 2 + g, y + h / 2 + g)
-            if not any(_hit(r, t) for t in taken):
+            if not any(geometry._overlap(r, t) for t in taken):
                 n["x"], n["y"] = x, y
                 return True
             x += g
@@ -159,7 +151,7 @@ def place_new(flows: list[dict], new_nodes: list[dict]) -> list[dict]:
     out = copy.deepcopy(new_nodes)
     skip = ("tab", "subflow", "group")
     todo = [n for n in out if n.get("z") and n.get("type") not in skip
-            and not (_has_xy(n))]
+            and geometry.node_rect(n) is None]
     blocks: dict[tuple, list[dict]] = {}
     for n in todo:
         blocks.setdefault((n["z"], n.get("g")), []).append(n)
@@ -172,7 +164,7 @@ def place_new(flows: list[dict], new_nodes: list[dict]) -> list[dict]:
         group = existing.get(g) if g and g not in new_group_ids else None
         if group is not None and group.get("type") == "group":
             gr = geometry.node_rect(group) or geometry.member_box(by_id, group)
-            mem = [by_id[i] for i in group.get("nodes") or [] if i in by_id and _has_xy(by_id[i])]
+            mem = [by_id[i] for i in group.get("nodes") or [] if i in by_id and geometry.node_rect(by_id[i])]
             if gr and mem:
                 for n in block:
                     taken = [r for m in everything if m.get("type") != "group"
@@ -182,7 +174,9 @@ def place_new(flows: list[dict], new_nodes: list[dict]) -> list[dict]:
                         n["y"] = min(m["y"] for m in mem)
                 continue
         obstacles = [r for m in everything
-                     if (m.get("type") == "group" or not m.get("g")) and m.get("type") not in ("tab", "subflow")
+                     if (m.get("type") == "group" or not m.get("g")
+                         or not (by_id.get(m["g"]) and geometry.node_rect(by_id[m["g"]])))  # rect-less group: member is the obstacle
+                     and m.get("type") not in ("tab", "subflow")
                      and (r := geometry.node_rect(m))]
         obstacles += placed.get(z, [])
         pad = geometry.GROUP_PAD + geometry.BUTTON_W if g else 0
