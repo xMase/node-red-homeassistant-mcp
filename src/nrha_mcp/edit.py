@@ -132,12 +132,18 @@ async def delete_nodes(client, store, settings, *, node_ids, confirm=False, desc
                                   "Delete them first or in the same call.")
         new = [copy.deepcopy(f) for f in remaining]
         gone = {f["id"]: f.get("g") for f in flows if f["id"] in ids and f.get("type") == "group"}
+        groups = {f["id"]: f for f in new if f.get("type") == "group"}
         for f in new:
+            orig_g = f.get("g")
             for _ in gone:  # re-parent to the nearest surviving ancestor group (bounded: cycle-safe)
                 if f.get("g") in gone:
                     f["g"] = gone[f["g"]]
             if f.get("g") in gone or ("g" in f and f["g"] is None):
                 f.pop("g")
+            if f.get("g") != orig_g and f.get("g") in groups:  # keep g and nodes in agreement
+                members = groups[f["g"]].setdefault("nodes", [])
+                if f["id"] not in members:
+                    members.append(f["id"])
             if "links" in f:
                 f["links"] = [nid for nid in f["links"] if nid not in ids]
             if f.get("type") == "group" and "nodes" in f:
