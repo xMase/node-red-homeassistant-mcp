@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 
+from . import geometry, validate
 from .client import NRConflictError, NRError
 
 
@@ -28,15 +29,60 @@ def diff_flows(before: list[dict], after: list[dict]) -> dict:
     return {"added": added, "removed": removed, "changed": changed}
 
 
-async def commit(client, store, settings, *, rebuild, summary, confirm=False):
+_HINTS = (
+    ("group-overlap", "A group box would overlap another: run nr_arrange_groups on that tab, then retry."),
+    ("group-escape", "A group box would not cover its members: drop x/y/w/h from the group change and let the server size it."),
+)
+
+
+def _vkey(f: dict) -> tuple:
+    return (f["code"], f.get("node_id"), f["message"])
+
+
+def _prepare(flows, rebuild, gate):
+    """Rebuild, refit stale group boxes, run the gate. Returns (proposed, checks, refusal|None)."""
+    proposed = rebuild(flows)
+    if not gate:
+        return proposed, None, None
+    proposed = geometry.refit(proposed, geometry.groups_to_refit(flows, proposed))
+    layout = geometry.new_findings(flows, proposed)
+    old = validate.validate_flows(flows)
+    seen = {_vkey(f) for f in old["errors"] + old["warnings"]}
+    new = validate.validate_flows(proposed)
+    new_errors = [f for f in new["errors"] if _vkey(f) not in seen]
+    new_warnings = [f for f in new["warnings"] if _vkey(f) not in seen]
+    checks = {"layout": layout, "validation": new_errors + new_warnings}
+    layout_errors = [f for f in layout if f["severity"] == "error"]
+    if not (layout_errors or new_errors):
+        return proposed, checks, None
+    codes = {f["code"] for f in layout_errors}
+    hints = [h for c, h in _HINTS if c in codes]
+    if new_errors:
+        hints.append("Fix the validation errors listed in checks.validation.")
+    refusal = {
+        "refused": f"{len(layout_errors) + len(new_errors)} new layout/validation error(s)",
+        "hint": " ".join(hints),
+    }
+    return proposed, checks, refusal
+
+
+def _refused(refusal, summary, preview, checks):
+    return {"deployed": False, **refusal, "summary": summary, "preview": preview, "checks": checks}
+
+
+async def commit(client, store, settings, *, rebuild, summary, confirm=False, gate=True):
     """Run the safety gate.
 
     rebuild(flows) -> proposed_flows : pure, must NOT mutate `flows`.
+    gate=True also refits stale group boxes and refuses new layout/validation errors.
     Returns a dict describing either the preview (no write) or the deploy result.
     """
     flows, rev = await client.get_flows()
-    proposed = rebuild(flows)
+    proposed, checks, refusal = _prepare(flows, rebuild, gate)
     preview = diff_flows(flows, proposed)
+    extra = {"checks": checks} if gate else {}
+    if refusal:
+        return _refused(refusal, summary, preview, checks)
 
     if settings.deploy_mode == "propose" and not confirm:
         return {
@@ -44,6 +90,7 @@ async def commit(client, store, settings, *, rebuild, summary, confirm=False):
             "mode": "propose",
             "summary": summary,
             "preview": preview,
+            **extra,
             "next": "Re-call this tool with confirm=true to apply.",
         }
 
@@ -52,8 +99,11 @@ async def commit(client, store, settings, *, rebuild, summary, confirm=False):
         new_rev = await client.post_flows(proposed, rev)
     except NRConflictError:
         flows, rev = await client.get_flows()
-        proposed = rebuild(flows)
+        proposed, checks, refusal = _prepare(flows, rebuild, gate)
         preview = diff_flows(flows, proposed)
+        extra = {"checks": checks} if gate else {}
+        if refusal:
+            return _refused(refusal, summary, preview, checks)
         backup_path = store.snapshot(flows, summary)
         new_rev = await client.post_flows(proposed, rev)
 
@@ -64,6 +114,7 @@ async def commit(client, store, settings, *, rebuild, summary, confirm=False):
         "deployed_at": _now_iso(),
         "summary": summary,
         "changes": preview,
+        **extra,
     }
 
 

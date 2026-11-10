@@ -78,3 +78,116 @@ async def test_conflict_triggers_single_retry(settings_auto):
     res = await commit(client, store, settings_auto, rebuild=rebuild, summary="retry", confirm=True)
     assert res["deployed"] is True
     assert calls["n"] == 2                  # retried once after conflict
+
+
+# --- refit + gate -----------------------------------------------------------
+
+from nrha_mcp.client import NRConflictError
+from tests.conftest import FakeNRClient
+
+
+def _n(i, x, y, **kw):
+    return {"id": i, "type": "debug", "z": "t", "name": i, "x": x, "y": y, "wires": [], **kw}
+
+
+def _grp(i, members, x, y, w, h):
+    return {"id": i, "type": "group", "z": "t", "name": i, "nodes": members,
+            "x": x, "y": y, "w": w, "h": h}
+
+
+def _tab():
+    return {"id": "t", "type": "tab", "label": "T"}
+
+
+def _moved(node_id, **fields):
+    def rebuild(flows):
+        return [{**n, **fields} if n["id"] == node_id else dict(n) for n in flows]
+    return rebuild
+
+
+async def test_commit_refits_group_on_member_move(settings_propose):
+    flows = [_tab(), _n("a", 200, 200, g="g"), _grp("g", ["a"], 100, 100, 200, 200)]
+    client = FakeNRClient(flows)
+    res = await commit(client, StubStore(), settings_propose,
+                       rebuild=_moved("a", x=400), summary="mv")
+    assert "w" in res["preview"]["changed"]["g"]
+    assert "checks" in res
+
+
+async def test_commit_refuses_new_group_overlap(settings_auto):
+    flows = [_tab(), _grp("A", [], 100, 100, 200, 200), _grp("B", [], 600, 100, 200, 200)]
+    client, store = FakeNRClient(flows), StubStore()
+    res = await commit(client, store, settings_auto,
+                       rebuild=_moved("B", x=150), summary="mv", confirm=True)
+    assert res["deployed"] is False
+    assert "nr_arrange_groups" in res["hint"]
+    assert res["refused"] and res["checks"]["layout"]
+    assert client.post_calls == [] and store.snapshots == []
+
+
+async def test_commit_existing_overlap_does_not_block(settings_auto):
+    flows = [_tab(), _grp("A", [], 100, 100, 200, 200), _grp("B", [], 150, 100, 200, 200),
+             _n("a", 1000, 1000)]
+    res = await commit(FakeNRClient(flows), StubStore(), settings_auto,
+                       rebuild=_moved("a", name="renamed"), summary="r", confirm=True)
+    assert res["deployed"] is True
+
+
+async def test_commit_refuses_new_validation_error(settings_auto):
+    flows = [_tab(), _n("a", 100, 100)]
+    client = FakeNRClient(flows)
+    res = await commit(client, StubStore(), settings_auto,
+                       rebuild=_moved("a", wires=[["ghost"]]), summary="w", confirm=True)
+    assert res["deployed"] is False
+    assert "validation" in res["hint"]
+    assert client.post_calls == []
+
+
+async def test_commit_reports_new_warning_without_blocking(settings_auto):
+    flows = [_tab(), _n("a", 100, 100)]
+
+    def rebuild(fl):
+        return [dict(n) for n in fl] + [_n("b", 100, 100)]
+    res = await commit(FakeNRClient(flows), StubStore(), settings_auto,
+                       rebuild=rebuild, summary="add", confirm=True)
+    assert res["deployed"] is True
+    assert res["checks"]["layout"][0]["code"] == "node-overlap"
+
+
+async def test_commit_gate_false_skips_refit_and_gate(settings_auto):
+    flows = [_tab(), _grp("A", [], 100, 100, 200, 200), _grp("B", [], 600, 100, 200, 200)]
+    res = await commit(FakeNRClient(flows), StubStore(), settings_auto,
+                       rebuild=_moved("B", x=150), summary="r", confirm=True, gate=False)
+    assert res["deployed"] is True
+    assert "checks" not in res
+
+
+async def test_commit_conflict_retry_reruns_gate(settings_auto):
+    base = [_tab(), _grp("A", [], 100, 100, 200, 200), _grp("B", [], 600, 100, 200, 200)]
+    # After the conflict, fresh flows have B already at x=1000; rebuild sets x from a
+    # live read of A so the proposal only overlaps on the retry.
+    fresh = [_tab(), _grp("A", [], 100, 100, 200, 200), _grp("B", [], 600, 100, 200, 200),
+             _n("m", 1, 1)]
+
+    class Conflicting(FakeNRClient):
+        async def post_flows(self, flows, rev):
+            self.post_calls.append((flows, rev))
+            self._flows = copy_fresh()
+            self._rev = "r1"
+            raise NRConflictError("rev mismatch")
+
+    import copy
+    copy_fresh = lambda: copy.deepcopy(fresh)  # noqa: E731
+    client = Conflicting(base)
+    calls = []
+
+    def rebuild(flows):
+        calls.append(1)
+        x = 150 if len(calls) > 1 else 1000  # overlap only on the re-run
+        return [{**n, "x": x} if n["id"] == "B" else dict(n) for n in flows]
+
+    store = StubStore()
+    res = await commit(client, store, settings_auto, rebuild=rebuild, summary="s", confirm=True)
+    assert res["deployed"] is False and "refused" in res
+    assert len(client.post_calls) == 1
+    assert len(store.snapshots) == 1

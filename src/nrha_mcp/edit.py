@@ -111,7 +111,7 @@ async def restore_backup(client, store, settings, *, path, confirm=False):
         return copy.deepcopy(restored)
 
     return await commit(client, store, settings, rebuild=rebuild,
-                        summary=f"restore backup {path}", confirm=confirm)
+                        summary=f"restore backup {path}", confirm=confirm, gate=False)
 
 
 async def delete_nodes(client, store, settings, *, node_ids, confirm=False, description=None):

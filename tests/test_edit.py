@@ -174,3 +174,14 @@ async def test_delete_tab_with_scoped_config_node_refused(settings_auto, tmp_pat
     store = BackupStore(str(tmp_path))
     with pytest.raises(NRError, match="1 object"):
         await edit.delete_nodes(client, store, settings_auto, node_ids=["tab2"], confirm=True)
+
+
+@pytest.mark.asyncio
+async def test_restore_backup_bypasses_gate(settings_auto, tmp_path):
+    bad = [{"id": "t", "type": "tab", "label": "T"},
+           {"id": "a", "type": "debug", "z": "t", "x": 100, "y": 100, "wires": [["ghost"]]}]
+    store = BackupStore(str(tmp_path))
+    path = store.snapshot(bad, "bad")
+    client = FakeNRClient([{"id": "t", "type": "tab", "label": "T"}])
+    res = await edit.restore_backup(client, store, settings_auto, path=str(path), confirm=True)
+    assert res["deployed"] is True
