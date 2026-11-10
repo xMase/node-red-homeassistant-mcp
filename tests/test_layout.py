@@ -511,3 +511,45 @@ async def test_tidy_parent_group_tidies_children(settings_propose):
     _gbox(fl, "P")
     r = await layout.tidy_layout(_client(fl), _Store(), settings_propose, flow="T", group="Parent")
     assert "x" in r["preview"]["changed"]["a"]
+
+
+# ---- canvas-safe writes: no rect may start left of / above the canvas origin ----
+def _all_rects(flows, cid):
+    return [r for n in flows if n.get("z") == cid and n.get("type") not in ("tab", "subflow")
+            and (r := geometry.node_rect(n))]
+
+
+async def test_decouple_keeps_link_in_on_canvas(settings_auto):
+    fl = _dec_flows()
+    for n in fl:
+        if n["id"] in ("T1", "T2"):
+            n["x"] = 60
+        if n["id"] == "S":
+            n["x"] = 600
+    for gid in ("A", "B"):
+        _gbox(fl, gid)
+    c, r = await _decouple(fl, settings_auto)
+    assert r["deployed"] is True, r
+    by_id = {n["id"]: n for n in c._flows}
+    li = next(n for n in c._flows if n["type"] == "link in")
+    assert li["x"] < by_id["T1"]["x"]
+    assert all(rect[0] >= 0 and rect[1] >= 0 for rect in _all_rects(c._flows, "t"))
+
+
+def test_place_new_group_box_stays_on_canvas():
+    flows = [{"id": "tA", "type": "tab"}, _grp("g1", -41, 0, 400, 300)]  # an already clipped neighbour
+    new = [{"id": "NG", "type": "group", "z": "tA", "name": "New", "nodes": ["i", "f", "d"]}] + _chain3(g="NG")
+    out = layout.place_new(flows, new)
+    by_id = {n["id"]: n for n in out}
+    box = geometry.member_box(by_id, by_id["NG"])
+    assert box[0] >= 0 and box[1] >= 0
+    assert not _hit(box, _rect(flows[1]))
+
+
+def test_pack_groups_stays_on_canvas():
+    fl = [{"id": "t", "type": "tab", "label": "T"}]
+    for i, x in enumerate((35, 135)):
+        fl += [{"id": f"G{i}", "type": "group", "z": "t", "name": f"g{i}", "nodes": [f"n{i}"]},
+               {"id": f"n{i}", "type": "debug", "z": "t", "g": f"G{i}", "x": x, "y": 100 + i * 200, "wires": []}]
+    out = layout.pack_groups(fl, "t")
+    assert all(r[0] >= 0 and r[1] >= 0 for r in _all_rects(out, "t"))

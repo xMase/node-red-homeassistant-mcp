@@ -93,20 +93,29 @@ def _snap(v: float) -> int:
     return int(round(v / geometry.GRID) * geometry.GRID)
 
 
-def _free_block(block: list[dict], pad: int, obstacles: list[tuple]) -> None:
+def _block_box(nodes: list[dict], grouped: bool) -> tuple:
+    """Box of a block as the editor draws it: a group box when grouped, else the node rects."""
+    if grouped:
+        return geometry.member_box({n["id"]: n for n in nodes}, {"nodes": [n["id"] for n in nodes]})
+    rects = [geometry.node_rect(n) for n in nodes]
+    return (min(r[0] for r in rects), min(r[1] for r in rects),
+            max(r[2] for r in rects), max(r[3] for r in rects))
+
+
+def _free_block(block: list[dict], grouped: bool, obstacles: list[tuple]) -> None:
     cols = columns(block)
     rows: dict[int, int] = {}
     for n in block:
         c = cols[n["id"]]
         n["_rx"], n["_ry"] = c * COL_W, rows.get(c, 0) * ROW_H
         rows[c] = rows.get(c, 0) + 1
-    rects = [geometry.node_rect({**n, "x": n["_rx"], "y": n["_ry"]}) for n in block]
-    rel = (min(r[0] for r in rects) - pad, min(r[1] for r in rects) - pad,
-           max(r[2] for r in rects) + pad, max(r[3] for r in rects) + pad)
+    rel = _block_box([{**n, "x": n["_rx"], "y": n["_ry"]} for n in block], grouped)
     w, h = rel[2] - rel[0], rel[3] - rel[1]
     if obstacles:
-        xs = {min(o[0] for o in obstacles)} | {o[2] + MARGIN for o in obstacles}
-        ys = {min(o[1] for o in obstacles)} | {o[3] + MARGIN for o in obstacles}
+        # origins are clamped so the block stays on the canvas; half a grid cell absorbs the snap
+        edge = geometry.GRID // 2
+        xs = {max(v, edge) for v in [min(o[0] for o in obstacles)] + [o[2] + MARGIN for o in obstacles]}
+        ys = {max(v, edge) for v in [min(o[1] for o in obstacles)] + [o[3] + MARGIN for o in obstacles]}
         ux1, uy1 = min(o[0] for o in obstacles), min(o[1] for o in obstacles)
         ux2, uy2 = max(o[2] for o in obstacles), max(o[3] for o in obstacles)
         best = None
@@ -181,11 +190,8 @@ def place_new(flows: list[dict], new_nodes: list[dict]) -> list[dict]:
                      and m.get("type") not in ("tab", "subflow")
                      and (r := geometry.node_rect(m))]
         obstacles += placed.get(z, [])
-        pad = geometry.GROUP_PAD + geometry.BUTTON_W if g else 0
-        _free_block(block, pad, obstacles)
-        rects = [geometry.node_rect(n) for n in block]
-        placed.setdefault(z, []).append((min(r[0] for r in rects) - pad, min(r[1] for r in rects) - pad,
-                                         max(r[2] for r in rects) + pad, max(r[3] for r in rects) + pad))
+        _free_block(block, bool(g), obstacles)
+        placed.setdefault(z, []).append(_block_box(block, bool(g)))
     for n in out:
         n.pop("_rx", None)
         n.pop("_ry", None)
@@ -278,8 +284,8 @@ def pack_groups(flows: list[dict], container_id: str, order: str = "current",
         if best is None or key < best[0]:
             best = (key, slots, widths, w, h)
     _, slots, widths, bw, bh = best
-    ox = min(r[0] for _, r in items)
-    oy = min(r[1] for _, r in items)
+    ox = max(min(r[0] for _, r in items), 0)  # the packed block must stay on the canvas
+    oy = max(min(r[1] for _, r in items), 0)
     block = (ox - MARGIN, oy - MARGIN, ox + bw + MARGIN, oy + bh + MARGIN)
     hit = [r for m in out if m.get("z") == container_id and m.get("type") != "group"
            and (m.get("g") or None) == parent and (r := geometry.node_rect(m)) and geometry._overlap(block, r)]
@@ -289,6 +295,8 @@ def pack_groups(flows: list[dict], container_id: str, order: str = "current",
     for (g, r), (k, y) in zip(items, slots):
         dx = _snap(ox + sum(widths[:k]) + GUTTER * k - r[0])
         dy = _snap(oy + y - r[1])
+        dx += geometry.GRID * max(0, math.ceil(-(r[0] + dx) / geometry.GRID))  # snap must not undo the clamp
+        dy += geometry.GRID * max(0, math.ceil(-(r[1] + dy) / geometry.GRID))
         for m in out:
             if m is g or (m.get("g") and g["id"] in geometry._chain(by_id, m["g"])):
                 if geometry._num(m.get("x")) and geometry._num(m.get("y")):
@@ -444,6 +452,16 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
     def xs(gid):
         return [m["x"] for i in by_id[gid].get("nodes") or [] if (m := by_id.get(i))
                 and m.get("type") != "group" and geometry._num(m.get("x"))]
+
+    # A link in sits COL_W left of its group; if that clips at the canvas edge (padded as a group
+    # member), move the group's members right instead, so the link in takes their old place.
+    for gid in dict.fromkeys(t["g"] for ts in outs.values() for t in ts if xs(t["g"])):
+        probe = geometry.node_rect({"type": "link in", "x": min(xs(gid)) - COL_W, "y": 0})
+        if probe[0] - geometry.GROUP_PAD - 1 < 0:
+            for m in result:
+                if m.get("id") == gid or (m.get("g") and gid in geometry._chain(by_id, m["g"])):
+                    if geometry._num(m.get("x")):
+                        m["x"] += COL_W
 
     ins: dict[str, dict] = {}
     new: list[dict] = []
