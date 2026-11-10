@@ -1,5 +1,8 @@
 # tests/test_layout.py
+import pytest
+
 from nrha_mcp import geometry, layout
+from nrha_mcp.client import NRError, NRNotFoundError
 from tests.conftest import FakeNRClient
 
 FLOWS = [
@@ -147,10 +150,6 @@ def test_place_new_skips_unplaceable_and_bad_obstacles():
 
 
 # ---- tidy ----
-import pytest
-
-from nrha_mcp.client import NRError, NRNotFoundError
-
 
 class _Store:
     def snapshot(self, flows, label):
@@ -234,8 +233,9 @@ async def test_tidy_growth_into_neighbour_repacks_not_refused(settings_auto):
 async def test_tidy_cycle_terminates(settings_propose):
     fl = _tidy_flows()
     next(n for n in fl if n["id"] == "c")["wires"] = [["a"]]
-    r = await layout.tidy_layout(_client(fl), _Store(), settings_propose, flow="T")
-    assert "preview" in r
+    r1 = await layout.tidy_layout(_client(fl), _Store(), settings_propose, flow="T")
+    r2 = await layout.tidy_layout(_client(fl), _Store(), settings_propose, flow="T")
+    assert "preview" in r1 and r1["preview"] == r2["preview"]
 
 
 def test_only_geometry_raises_on_name_change():
@@ -252,6 +252,24 @@ async def test_tidy_skips_nested_parent(settings_propose):
     _gbox(fl, "P")
     r = await layout.tidy_layout(_client(fl), _Store(), settings_propose, flow="T")
     assert r["skipped_nested_parents"] == ["P"]
+    ch = r["preview"]["changed"]
+    assert "a" in ch and "x" in ch["a"]  # child group was tidied
+    assert "P" not in ch or set(ch["P"]) <= {"x", "y", "w", "h"}
+
+
+async def test_tidy_nested_siblings_growth_repacks(settings_auto):
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "P", "type": "group", "z": "t", "name": "P", "nodes": ["A", "B"]}]
+    for gid, x in (("A", 100), ("B", 400)):
+        fl += [{"id": gid, "type": "group", "z": "t", "g": "P", "name": gid, "nodes": [gid + "1", gid + "2"]},
+               {"id": gid + "1", "type": "inject", "z": "t", "g": gid, "x": x, "y": 100, "wires": [[gid + "2"]]},
+               {"id": gid + "2", "type": "debug", "z": "t", "g": gid, "x": x, "y": 100, "wires": []}]
+        _gbox(fl, gid)
+    _gbox(fl, "P")
+    c = _client(fl)
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True, r
+    assert not [f for f in geometry.lint(c._flows, "t") if f["code"] == "group-overlap"]
 
 
 async def test_tidy_group_filter(settings_propose):

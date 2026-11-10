@@ -202,11 +202,12 @@ def only_geometry(before: list[dict], after: list[dict]) -> None:
         raise NRError(f"internal: layout change touched non-geometry fields: {bad}")
 
 
-def _top_rects(flows: list[dict], container_id: str) -> list[tuple[dict, tuple]]:
+def _top_rects(flows: list[dict], container_id: str, parent: str | None = None) -> list[tuple[dict, tuple]]:
     by_id = {n["id"]: n for n in flows if "id" in n}
     out = []
     for n in flows:
-        if n.get("type") == "group" and n.get("z") == container_id and not n.get("g"):
+        if n.get("type") == "group" and n.get("z") == container_id \
+                and (n.get("g") or None) == parent:
             r = geometry.node_rect(n) or geometry.member_box(by_id, n)
             if r:
                 out.append((n, r))
@@ -214,14 +215,15 @@ def _top_rects(flows: list[dict], container_id: str) -> list[tuple[dict, tuple]]
 
 
 def pack_groups(flows: list[dict], container_id: str, order: str = "current",
-                columns: int | None = None) -> list[dict]:
-    """Deep copy with the container's top-level groups packed into columns near TARGET_RATIO."""
+                columns: int | None = None, parent: str | None = None) -> list[dict]:
+    """Deep copy with the container's top-level groups (or the child groups of `parent`)
+    packed into columns near TARGET_RATIO."""
     if order != "current":
         raise NRError(f"unsupported order '{order}' (only 'current' for now)")
     if columns is not None and columns < 1:
         raise NRError("columns must be >= 1")
     out = copy.deepcopy(flows)
-    items = sorted(_top_rects(out, container_id), key=lambda t: (t[1][1], t[1][0], t[0]["id"]))
+    items = sorted(_top_rects(out, container_id, parent), key=lambda t: (t[1][1], t[1][0], t[0]["id"]))
     n = len(items)
     if n < 2:
         return out
@@ -234,7 +236,7 @@ def pack_groups(flows: list[dict], container_id: str, order: str = "current",
             heights[k] += r[3] - r[1] + GUTTER
             widths[k] = max(widths[k], r[2] - r[0])
         w = sum(widths) + GUTTER * (c - 1)
-        h = max(heights) - GUTTER
+        h = max(max(heights) - GUTTER, 1)
         key = (abs(w / h - TARGET_RATIO), c)
         if best is None or key < best[0]:
             best = (key, slots, widths, w, h)
@@ -242,8 +244,8 @@ def pack_groups(flows: list[dict], container_id: str, order: str = "current",
     ox = min(r[0] for _, r in items)
     oy = min(r[1] for _, r in items)
     block = (ox - MARGIN, oy - MARGIN, ox + bw + MARGIN, oy + bh + MARGIN)
-    hit = [r for m in out if m.get("z") == container_id and m.get("type") != "group" and not m.get("g")
-           and (r := geometry.node_rect(m)) and geometry._overlap(block, r)]
+    hit = [r for m in out if m.get("z") == container_id and m.get("type") != "group"
+           and (m.get("g") or None) == parent and (r := geometry.node_rect(m)) and geometry._overlap(block, r)]
     if hit:
         oy = max(r[3] for r in hit) + MARGIN
     by_id = {m["id"]: m for m in out if "id" in m}
@@ -313,6 +315,16 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
             n["y"] = _snap(bottom + MARGIN + geometry.node_size(n)[1] / 2)
             n["x"] = _snap(n["x"])
         result = geometry.refit(result, all_ids)
+        by_id = {n["id"]: n for n in result if "id" in n}
+        parents = sorted({g["g"] for g in by_id.values() if g.get("type") == "group" and g.get("g")
+                          and g.get("z") == cid},
+                         key=lambda p: -len(geometry._chain(by_id, p)))  # innermost first
+        for pid in parents:
+            kids = {k["id"] for k in by_id.values() if k.get("type") == "group" and k.get("g") == pid}
+            if any(f["code"] == "group-overlap" and set(f["ids"]) <= kids
+                   for f in geometry.new_findings(flows, result)):
+                result = geometry.refit(pack_groups(result, cid, order="current", parent=pid), {pid})
+                by_id = {n["id"]: n for n in result if "id" in n}
         if any(f["code"] == "group-overlap" for f in geometry.new_findings(flows, result)):
             result = pack_groups(result, cid, order="current")
         only_geometry(flows, result)
