@@ -249,7 +249,7 @@ def pack_groups(flows: list[dict], container_id: str, order: str = "current",
     oy = min(r[1] for _, r in items)
     block = (ox - MARGIN, oy - MARGIN, ox + bw + MARGIN, oy + bh + MARGIN)
     hit = [r for m in out if m.get("z") == container_id and m.get("type") != "group" and not m.get("g")
-           and (r := geometry.node_rect(m)) and _hit(block, r)]
+           and (r := geometry.node_rect(m)) and geometry._overlap(block, r)]
     if hit:
         oy = max(r[3] for r in hit) + MARGIN
     by_id = {m["id"]: m for m in out if "id" in m}
@@ -266,7 +266,7 @@ def pack_groups(flows: list[dict], container_id: str, order: str = "current",
 
 def _tidy_group(by_id: dict, g: dict) -> None:
     members = sorted((by_id[i] for i in g.get("nodes") or []
-                      if i in by_id and by_id[i].get("type") != "group" and _has_xy(by_id[i])),
+                      if i in by_id and by_id[i].get("type") != "group" and geometry.node_rect(by_id[i])),
                      key=lambda m: (m["y"], m["id"]))
     if not members:
         return
