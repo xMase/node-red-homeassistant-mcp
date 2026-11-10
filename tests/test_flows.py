@@ -338,3 +338,19 @@ async def test_export_flow_is_verbatim(fake_client):
 async def test_export_flow_unknown_raises(fake_client):
     with pytest.raises(NRNotFoundError):
         await flows.export_flow(fake_client, "does-not-exist")
+
+
+def test_resolve_container_subflow_by_name():
+    allf = [{"id": "t1", "type": "tab", "label": "Heating"},
+            {"id": "sf1", "type": "subflow", "name": "Debounce"}]
+    assert flows._resolve_container(allf, "debou")["id"] == "sf1"
+    assert flows._resolve_container(allf, "t1")["id"] == "t1"
+
+
+def test_resolve_container_ambiguous():
+    allf = [{"id": "t1", "type": "tab", "label": "Heat A"},
+            {"id": "sf1", "type": "subflow", "name": "Heat B"}]
+    with pytest.raises(NRNotFoundError):
+        flows._resolve_container(allf, "heat")
+    with pytest.raises(NRNotFoundError):
+        flows._resolve_container(allf, "nope")

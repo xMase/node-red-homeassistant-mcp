@@ -13,7 +13,7 @@ from mcp_types import CallToolResult, TextContent, Tool as MCPTool
 from .config import Settings
 from .client import NRClient, NRError
 from .backup import BackupStore
-from . import flows, edit, modules, ha, runtime, validate, deploy, diagnostics, subflow_edit, esphome, esphome_proxy
+from . import flows, edit, modules, ha, runtime, validate, deploy, diagnostics, subflow_edit, esphome, esphome_proxy, layout
 
 settings = Settings()
 client = NRClient(settings)
@@ -227,6 +227,12 @@ async def nr_get_runtime_events(window_ms: int = 2000, max_messages: int = 100) 
     action during the window."""
     return await _wrap(lambda: runtime.get_runtime_events(
         client, window_ms=window_ms, max_messages=max_messages))
+
+
+@mcp.tool()
+async def nr_layout_check(flow: str | None = None) -> str:
+    """Read-only layout report per tab/subflow: overlaps, group boxes not covering members, stray nodes, size ratio, ungrouped count; worst first."""
+    return await _wrap(lambda: layout.layout_check(client, flow))
 
 
 @mcp.tool()

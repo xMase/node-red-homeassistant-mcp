@@ -52,6 +52,24 @@ def _resolve_tab(all_flows: list[dict], name_or_id: str) -> dict:
     raise NRNotFoundError(f"Tab not found: '{name_or_id}'")
 
 
+def _resolve_container(all_flows: list[dict], name_or_id: str) -> dict:
+    """Find a tab or subflow by id, else by unique case-insensitive label/name substring.
+    Raises NRNotFoundError on ambiguous or no match."""
+    cs = [f for f in all_flows if f.get("type") in ("tab", "subflow")]
+    for c in cs:
+        if c["id"] == name_or_id:
+            return c
+    q = name_or_id.lower()
+    matches = [c for c in cs if q in (c.get("label") or c.get("name") or "").lower()]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise NRNotFoundError(
+            f"Ambiguous flow name '{name_or_id}'. "
+            f"Matches: {[m.get('label') or m.get('name') for m in matches]}")
+    raise NRNotFoundError(f"Tab or subflow not found: '{name_or_id}'")
+
+
 async def get_flow(client: NRClient, name_or_id: str, fields: list[str] | None = None) -> dict:
     flows, _ = await client.get_flows()
     tab = _resolve_tab(flows, name_or_id)
