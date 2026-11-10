@@ -209,7 +209,7 @@ def _top_rects(flows: list[dict], container_id: str, parent: str | None = None) 
     out = []
     for n in flows:
         if n.get("type") == "group" and n.get("z") == container_id \
-                and (n.get("g") or None) == parent:
+                and (n.get("g") if n.get("g") in by_id else None) == parent:
             r = geometry.node_rect(n) or geometry.member_box(by_id, n)
             if r:
                 out.append((n, r))
@@ -249,13 +249,13 @@ def _connected_order(flows: list[dict], items: list[tuple]) -> list[tuple]:
 
 def pack_groups(flows: list[dict], container_id: str, order: str = "current",
                 columns: int | None = None, parent: str | None = None) -> list[dict]:
-    """Deep copy with the container's top-level groups (or the child groups of `parent`)
-    packed into columns near TARGET_RATIO."""
+    """Deep copy (group boxes refitted to their members first) with the container's top-level
+    groups (or the child groups of `parent`) packed into columns near TARGET_RATIO."""
     if order not in ORDERS:
         raise NRError(f"unsupported order '{order}' (valid: {', '.join(ORDERS)})")
     if columns is not None and columns < 1:
         raise NRError("columns must be >= 1")
-    out = copy.deepcopy(flows)
+    out = geometry.refit(flows, {n["id"] for n in flows if n.get("type") == "group" and n.get("z") == container_id})
     items = sorted(_top_rects(out, container_id, parent), key=lambda t: (t[1][1], t[1][0], t[0]["id"]))
     n = len(items)
     if n < 2:
@@ -350,7 +350,10 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
     cid = _resolve_container(all_flows, flow)["id"]
     groups = [g for g in all_flows if g.get("type") == "group" and g.get("z") == cid]
     if group is not None:
-        groups = _pick_group(groups, group, flow)
+        by_id = {g["id"]: g for g in all_flows if "id" in g}
+        picked = _pick_group(groups, group, flow)[0]["id"]
+        # a parent group has no members of its own to tidy: put its descendant groups in scope
+        groups = [g for g in groups if picked in geometry._chain(by_id, g["id"])]
     scope = {g["id"] for g in groups}
     skipped: list[str] = []
 
@@ -359,7 +362,7 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
         by_id = {n["id"]: n for n in result if "id" in n}
         parents = {n["g"] for n in result if n.get("type") == "group" and n.get("g")}
         skipped[:] = sorted(scope & parents)
-        for gid in sorted(scope - parents):
+        for gid in sorted((scope - parents) & by_id.keys()):
             _tidy_group(by_id, by_id[gid])
         all_ids = {n["id"] for n in result if n.get("type") == "group" and n.get("z") == cid}
         result = geometry.refit(result, all_ids)
@@ -423,7 +426,7 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
 
     def crosses(s, t):
         a, b = s.get("g"), t.get("g")
-        return bool(a and b and a != b and b not in geometry._chain(by_id, a)
+        return bool(a in by_id and b in by_id and a != b and b not in geometry._chain(by_id, a)
                     and a not in geometry._chain(by_id, b) and (only is None or only in (a, b)))
 
     outs: dict[tuple, list[dict]] = {}  # (source id, port) -> crossing targets, wire order

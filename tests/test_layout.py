@@ -462,3 +462,52 @@ async def test_decouple_growth_repacks_not_refused(settings_auto):
     c, r = await _decouple(fl, settings_auto)
     assert r["deployed"] is True, r
     assert not [f for f in geometry.lint(c._flows, "t") if f["code"] == "group-overlap"]
+
+
+async def test_arrange_refits_stale_box_first(settings_auto):
+    fl = [{"id": "t", "type": "tab", "label": "T"}]
+    for gid, x in (("X", 100), ("A", 700), ("C", 1500)):
+        fl += [{"id": gid, "type": "group", "z": "t", "name": gid, "nodes": [gid + "1"]},
+               {"id": gid + "1", "type": "debug", "z": "t", "g": gid, "x": x, "y": 100, "wires": []}]
+        _gbox(fl, gid)
+    fl.append({"id": "A2", "type": "debug", "z": "t", "g": "A", "x": 1000, "y": 100, "wires": []})
+    next(n for n in fl if n["id"] == "A")["nodes"].append("A2")  # A's stored box is stale
+    c = _client(fl)
+    r = await layout.arrange_groups(c, _Store(), settings_auto, flow="T", order="current", columns=3, confirm=True)
+    assert r["deployed"] is True, r
+    assert not [f for f in geometry.lint(c._flows, "t") if f["code"] == "group-overlap"]
+
+
+async def test_decouple_orphan_g_is_ignored(settings_auto):
+    fl = _dec_flows()
+    fl.append({"id": "O", "type": "inject", "z": "t", "g": "gone", "x": 500, "y": 100, "wires": [["T1"]]})
+    c, r = await _decouple(fl, settings_auto)
+    assert r["deployed"] is True
+    assert next(n for n in c._flows if n["id"] == "O")["wires"] == [["T1"]]
+
+
+async def test_tidy_orphan_group_growth_repacks(settings_auto):
+    fl = _tidy_flows()
+    g0 = next(n for n in fl if n["id"] == "G")
+    fl += [{"id": "H", "type": "group", "z": "t", "g": "gone", "name": "Orph", "nodes": ["n"],
+            "x": g0["x"] + g0["w"] + 20, "y": g0["y"], "w": 160, "h": 80},
+           {"id": "n", "type": "debug", "z": "t", "g": "H", "x": g0["x"] + g0["w"] + 100,
+            "y": g0["y"] + 40, "wires": []}]
+    _gbox(fl, "H")
+    for n in fl:
+        if n["id"] in ("a", "b", "c"):
+            n["x"] = 100
+    _gbox(fl, "G")
+    c = _client(fl)
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True, r
+    assert not [f for f in geometry.lint(c._flows, "t") if f["code"] == "group-overlap"]
+
+
+async def test_tidy_parent_group_tidies_children(settings_propose):
+    fl = _tidy_flows()
+    fl.append({"id": "P", "type": "group", "z": "t", "name": "Parent", "nodes": ["G"]})
+    next(n for n in fl if n["id"] == "G")["g"] = "P"
+    _gbox(fl, "P")
+    r = await layout.tidy_layout(_client(fl), _Store(), settings_propose, flow="T", group="Parent")
+    assert "x" in r["preview"]["changed"]["a"]

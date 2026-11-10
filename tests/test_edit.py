@@ -209,3 +209,21 @@ async def test_create_nodes_config_node_not_placed(fake_client, settings_auto, t
                             nodes=[{"id": "cfgx", "type": "mqtt-broker", "z": ""}], confirm=True)
     posted = {n["id"]: n for n in fake_client.post_calls[-1][0]}
     assert "x" not in posted["cfgx"] and "y" not in posted["cfgx"]
+
+
+@pytest.mark.asyncio
+async def test_delete_nodes_cleans_links_and_group_refs(settings_auto, tmp_path):
+    flows = [{"id": "t", "type": "tab"},
+             {"id": "P", "type": "group", "z": "t", "nodes": ["C"]},
+             {"id": "C", "type": "group", "z": "t", "g": "P", "nodes": []},
+             {"id": "G", "type": "group", "z": "t", "nodes": []},
+             {"id": "M", "type": "debug", "z": "t", "g": "C", "wires": []},
+             {"id": "lo", "type": "link out", "z": "t", "links": ["li"], "wires": []},
+             {"id": "li", "type": "link in", "z": "t", "links": ["lo"], "wires": [[]]}]
+    c = FakeNRClient(flows=flows)
+    res = await edit.delete_nodes(c, BackupStore(str(tmp_path)), settings_auto,
+                                  node_ids=["li", "C"], confirm=True)
+    assert res["deployed"] is True, res
+    got = {n["id"]: n for n in c._flows}
+    assert got["lo"]["links"] == []
+    assert got["M"]["g"] == "P"

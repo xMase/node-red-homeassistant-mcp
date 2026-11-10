@@ -174,8 +174,8 @@ def lint(flows: list[dict], container_id: str | None = None) -> list[dict]:
                     "ids": sorted(ids), "message": message})
 
     for z, items in boxes.items():
-        groups = [(n, r) for n, r in items if n["type"] == "group"]
-        plain = [(n, r) for n, r in items if n["type"] != "group"]
+        groups = [(n, r) for n, r in items if n.get("type") == "group"]
+        plain = [(n, r) for n, r in items if n.get("type") != "group"]
         for i, (a, ra) in enumerate(groups):
             for b, rb in groups[i + 1:]:
                 if _overlap(ra, rb) and a["id"] not in _chain(by_id, b["id"]) and b["id"] not in _chain(by_id, a["id"]):
