@@ -75,9 +75,9 @@ depends on its version), grouped. Authoring flows with HA nodes also needs ha-mc
 
 | Group | Tools |
 |---|---|
-| **Inspect** (read-only) | `nr_get_flow_summary` (tabs + node counts), `nr_get_flow` (one tab; optional `fields` filter), `nr_export_flow` (one tab as an import-ready flat array), `nr_get_subflow` (definition, ports→internal nodes, instances), `nr_search_nodes`, `nr_get_function_code`, `nr_get_node_config` (+ up/downstream + group), `nr_get_flow_context`, `nr_get_global_context`, `nr_capture_debug` (live debug/status off the `/comms` WS), `nr_get_runtime_events` (deploy/runtime/system events), `nr_validate_flow` (structure check, no deploy), `nr_layout_check` (overlaps, uncovered members, long cross-group wires), `nr_diagnostics` (read-only health snapshot) |
+| **Inspect** (read-only) | `nr_get_flow_summary` (tabs + node counts), `nr_get_flow` (one tab; optional `fields` filter), `nr_export_flow` (one tab as an import-ready flat array), `nr_get_subflow` (definition, ports→internal nodes, instances), `nr_search_nodes`, `nr_get_function_code`, `nr_get_node_config` (+ up/downstream + group), `nr_get_flow_context`, `nr_get_global_context`, `nr_capture_debug` (live debug/status off the `/comms` WS), `nr_get_runtime_events` (deploy/runtime/system events), `nr_validate_flow` (structure check, no deploy), `nr_layout_check` (overlaps, uncovered members, stray nodes, size ratio, ungrouped count), `nr_diagnostics` (read-only health snapshot) |
 | **Author & deploy** (confirm-gated, backup-first) | `nr_safe_deploy` (patch one node), `nr_safe_deploy_many` (atomic multi-node), `nr_add_wire` (idempotent), `nr_create_nodes`, `nr_delete_nodes` |
-| **Layout** (confirm-gated, backup-first) | `nr_tidy_layout` (arrange nodes inside groups by data flow), `nr_arrange_groups` (pack group boxes on the tab), `nr_decouple_groups` (reposition groups to shorten long cross-group wires) |
+| **Layout** (confirm-gated, backup-first) | `nr_tidy_layout` (arrange nodes inside groups by data flow), `nr_arrange_groups` (pack group boxes on the tab), `nr_decouple_groups` (replace wires between groups with link out/link in pairs) |
 | **Subflows** (confirm-gated, backup-first) | `nr_create_subflow` (assemble a definition from scratch), `nr_instantiate_subflow` (place an instance on a tab), `nr_add_subflow_port` / `nr_remove_subflow_port` (synced to the definition + every instance), `nr_delete_subflow` |
 | **Backups** | `nr_backup_flow`, `nr_list_backups`, `nr_restore_backup`, `nr_diff` (backup vs current, or backup vs backup) |
 | **Modules & testing** | `nr_get_installed_modules`, `nr_install_module`, `nr_inject` |
@@ -90,7 +90,7 @@ depends on its version), grouped. Authoring flows with HA nodes also needs ha-mc
 group boxes; do not compute group geometry by hand. Every write is checked: a change that creates a
 new group overlap, an uncovered group member or a validation error is refused, with `checks` and a
 `hint` in the result. To clean a tab, call `nr_layout_check`, then `nr_tidy_layout`, then
-`nr_arrange_groups`; use `nr_decouple_groups` only for long wires that cross other groups.
+`nr_arrange_groups`; use `nr_decouple_groups` to replace wires between groups with link pairs.
 
 Deploys use `Node-RED-Deployment-Type: nodes`: only modified nodes restart, a layout-only deploy
 restarts nothing, and a config-node change restarts its dependants.
@@ -246,11 +246,12 @@ docker compose down -v
 ```
 
 The script:
-- Lists the registered MCP tools and asserts every expected static tool name (35) is present.
+- Lists the registered MCP tools and asserts every expected static tool name (39) is present.
 - Calls `nr_get_flow_summary` and checks the response structure.
 - Seeds a tab + inject node via the Admin API if Node-RED is empty.
 - Calls `nr_safe_deploy` in propose mode (`confirm=false`) and asserts `deployed:false` plus a diff preview.
 - Calls `nr_safe_deploy` with `confirm=true` and asserts `deployed:true` plus a backup file on disk.
+- Step 5 exercises the layout engine: automatic placement on a created node and the layout tools, checked on the deployed flow.
 
 ## Development
 
