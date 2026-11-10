@@ -367,6 +367,44 @@ def test_pack_rechecks_block_after_shifting_past_ungrouped_bands():
         assert next(n for n in out if n["id"] == u["id"]) == u
 
 
+_BANDS = (150, 380)  # a packed block shifted past the first band would then cover the second
+
+
+async def test_arrange_does_not_cover_lower_ungrouped_band(settings_auto):
+    fl = _col_flows(4) + [{"id": f"u{y}", "type": "debug", "z": "t", "x": 100, "y": y, "wires": []}
+                          for y in _BANDS]
+    c = _client(fl)
+    r = await layout.arrange_groups(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True, r
+    found = {f["code"] for f in geometry.new_findings(fl, c._flows)}
+    assert not found & {"stray-in-group", "node-overlap"}
+    for u in (n for n in fl if n["id"].startswith("u")):
+        assert next(n for n in c._flows if n["id"] == u["id"]) == u
+
+
+async def test_tidy_repack_does_not_cover_lower_ungrouped_band(settings_auto):
+    fl = _tidy_flows()
+    g0 = next(n for n in fl if n["id"] == "G")
+    fl += [{"id": "H", "type": "group", "z": "t", "name": "Neigh", "nodes": ["n"]},
+           {"id": "n", "type": "debug", "z": "t", "g": "H", "x": g0["x"] + g0["w"] + 100,
+            "y": g0["y"] + 40, "wires": []}]
+    _gbox(fl, "H")
+    for n in fl:
+        if n["id"] in ("a", "b", "c"):
+            n["x"] = 100  # tidy spreads G wider, into H, so _repack_overlaps runs pack_groups
+    _gbox(fl, "G")
+    fl += [{"id": f"u{y}", "type": "debug", "z": "t", "x": 100, "y": y, "wires": []}
+           for y in (140, 380)]
+    c = _client(fl)
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True, r
+    old = {n["id"]: n for n in fl}
+    h = next(n for n in c._flows if n["id"] == "H")
+    assert (h["x"], h["y"]) != (old["H"]["x"], old["H"]["y"])  # the repack ran
+    found = {f["code"] for f in geometry.new_findings(fl, c._flows)}
+    assert not found & {"stray-in-group", "node-overlap"}
+
+
 def test_pack_columns_param():
     out = layout.pack_groups(_col_flows(), "t", columns=3)
     assert len({n["x"] for n in out if n["type"] == "group"}) == 3
