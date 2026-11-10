@@ -2,7 +2,7 @@ import copy
 import json
 from pathlib import Path
 
-from nrha_mcp.geometry import groups_to_refit, node_size, refit
+from nrha_mcp.geometry import groups_to_refit, lint, new_findings, node_size, refit
 
 FIXTURE = Path(__file__).parent / "fixtures" / "editor_geometry.json"
 
@@ -83,3 +83,79 @@ def test_groups_to_refit_member_moved_includes_ancestors():
 def test_groups_to_refit_unchanged_is_empty():
     f = _flows()
     assert groups_to_refit(f, copy.deepcopy(f)) == set()
+
+
+def _grp(gid, x, y, w, h, nodes=(), g=None, z="t"):
+    d = {"id": gid, "type": "group", "z": z, "name": gid, "nodes": list(nodes), "x": x, "y": y, "w": w, "h": h}
+    if g:
+        d["g"] = g
+    return d
+
+
+def _fn(nid, x, y, g=None, z="t"):
+    d = {"id": nid, "type": "function", "z": z, "name": "f", "x": x, "y": y, "wires": [[]]}
+    if g:
+        d["g"] = g
+    return d
+
+
+def _codes(findings):
+    return sorted(f["code"] for f in findings)
+
+
+def test_lint_group_overlap():
+    fl = [_grp("a", 0, 0, 100, 100), _grp("b", 50, 50, 100, 100)]
+    out = lint(fl)
+    assert [(f["code"], f["severity"], f["ids"], f["container"]) for f in out] == [
+        ("group-overlap", "error", ["a", "b"], "t")]
+
+
+def test_lint_nested_not_overlap():
+    fl = [_grp("a", 0, 0, 200, 200, ["b"]), _grp("b", 10, 10, 50, 50, g="a")]
+    assert lint(fl) == []
+
+
+def test_lint_group_escape():
+    fl = [_grp("a", 0, 0, 100, 100, ["n"]), _fn("n", 90, 50, g="a")]
+    out = lint(fl)
+    assert [(f["code"], f["severity"], f["ids"]) for f in out] == [("group-escape", "error", ["a", "n"])]
+
+
+def test_lint_group_without_box_not_checked():
+    g = _grp("a", 0, 0, 100, 100, ["n"])
+    del g["w"]
+    assert lint([g, _fn("n", 500, 500, g="a")]) == []
+
+
+def test_lint_stray_in_group():
+    fl = [_grp("a", 0, 0, 300, 300), _fn("n", 150, 150)]
+    out = lint(fl)
+    assert [(f["code"], f["severity"], f["ids"]) for f in out] == [("stray-in-group", "warning", ["a", "n"])]
+
+
+def test_lint_node_overlap_is_warning():
+    out = lint([_fn("a", 100, 100), _fn("b", 120, 100)])
+    assert [(f["code"], f["severity"], f["ids"]) for f in out] == [("node-overlap", "warning", ["a", "b"])]
+
+
+def test_lint_in_subflow_container():
+    fl = [_fn("a", 100, 100, z="sf"), _fn("b", 120, 100, z="sf"), _fn("c", 100, 100, z="t"), _fn("d", 500, 500, z="t")]
+    out = lint(fl, "sf")
+    assert [(f["code"], f["container"]) for f in out] == [("node-overlap", "sf")]
+    assert len(lint(fl)) == 1  # tab "t" has no overlap, only "sf"
+
+
+def test_lint_skips_nodes_without_rect():
+    fl = [_fn("a", 100, 100), {"id": "b", "type": "function", "z": "t"}]
+    assert lint(fl) == []
+
+
+def test_lint_fixture_is_clean():
+    assert not [f for f in lint(_flows()) if f["severity"] == "error"]
+
+
+def test_new_findings_only_new():
+    before = [_fn("a", 100, 100), _fn("b", 120, 100)]
+    after = before + [_fn("c", 100, 110)]
+    out = new_findings(before, after)
+    assert {tuple(f["ids"]) for f in out} == {("a", "c"), ("b", "c")}

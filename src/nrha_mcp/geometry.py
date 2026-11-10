@@ -146,3 +146,62 @@ def groups_to_refit(before: list[dict], after: list[dict]) -> set[str]:
         if o and o.get("g") != g:  # re-parented: both groups change
             hit.update(x for x in (g, o.get("g")) if x in new)
     return {c for gid in hit for c in _chain(new, gid)}
+
+
+def _overlap(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _inside(inner, outer) -> bool:
+    return inner[0] >= outer[0] and inner[1] >= outer[1] and inner[2] <= outer[2] and inner[3] <= outer[3]
+
+
+def lint(flows: list[dict], container_id: str | None = None) -> list[dict]:
+    """Layout findings per container (a node's `z`); nodes without a rect are skipped.
+
+    Pairwise per container: fine for flow-sized tabs.
+    """
+    by_id = {n["id"]: n for n in flows if "id" in n}
+    boxes: dict = {}  # container -> [(node, rect)]
+    for n in flows:
+        r = node_rect(n) if "id" in n and n.get("type") not in ("tab", "subflow") else None
+        if r and (container_id is None or n.get("z") == container_id):
+            boxes.setdefault(n.get("z"), []).append((n, r))
+    out = []
+
+    def add(code, severity, container, ids, message):
+        out.append({"code": code, "severity": severity, "container": container,
+                    "ids": sorted(ids), "message": message})
+
+    for z, items in boxes.items():
+        groups = [(n, r) for n, r in items if n["type"] == "group"]
+        plain = [(n, r) for n, r in items if n["type"] != "group"]
+        for i, (a, ra) in enumerate(groups):
+            for b, rb in groups[i + 1:]:
+                if _overlap(ra, rb) and a["id"] not in _chain(by_id, b["id"]) and b["id"] not in _chain(by_id, a["id"]):
+                    add("group-overlap", "error", z, [a["id"], b["id"]],
+                        f"groups '{a.get('name')}' and '{b.get('name')}' overlap")
+            for mid in a.get("nodes") or []:
+                m = by_id.get(mid)
+                rm = node_rect(m) if m else None
+                if rm and not _inside(rm, ra):
+                    add("group-escape", "error", z, [a["id"], mid],
+                        f"node '{mid}' is outside its group '{a.get('name')}'")
+        for n, rn in plain:
+            own = _chain(by_id, n["g"]) if n.get("g") else []
+            for g, rg in groups:
+                if g["id"] not in own and _inside(rn, rg):
+                    add("stray-in-group", "warning", z, [g["id"], n["id"]],
+                        f"node '{n['id']}' sits inside group '{g.get('name')}' but is not a member")
+        for i, (a, ra) in enumerate(plain):
+            for b, rb in plain[i + 1:]:
+                if _overlap(ra, rb):
+                    add("node-overlap", "warning", z, [a["id"], b["id"]],
+                        f"nodes '{a['id']}' and '{b['id']}' overlap")
+    return out
+
+
+def new_findings(before: list[dict], after: list[dict]) -> list[dict]:
+    """Findings of `after` that `before` did not already have (keyed by code and ids)."""
+    seen = {(f["code"], tuple(f["ids"])) for f in lint(before)}
+    return [f for f in lint(after) if (f["code"], tuple(f["ids"])) not in seen]
