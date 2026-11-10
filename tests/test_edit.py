@@ -259,3 +259,21 @@ async def test_delete_group_chain_members_land_on_nearest_surviving_ancestor(set
     got = {n["id"]: n for n in c._flows}
     assert got["n1"]["g"] == "G"
     assert got["G"]["nodes"] == ["n1"]
+
+
+@pytest.mark.asyncio
+async def test_delete_group_moves_surviving_subgroup_to_ancestor(settings_auto, tmp_path):
+    flows = [{"id": "t", "type": "tab"},
+             {"id": "G", "type": "group", "z": "t", "nodes": ["P"]},
+             {"id": "P", "type": "group", "z": "t", "g": "G", "nodes": ["S", "n2"]},
+             {"id": "S", "type": "group", "z": "t", "g": "P", "nodes": ["n1"]},
+             {"id": "n1", "type": "debug", "z": "t", "g": "S", "x": 200, "y": 100, "wires": []},
+             {"id": "n2", "type": "debug", "z": "t", "g": "P", "x": 200, "y": 200, "wires": []}]
+    c = FakeNRClient(flows=flows)
+    res = await edit.delete_nodes(c, BackupStore(str(tmp_path)), settings_auto,
+                                  node_ids=["P"], confirm=True)
+    assert res["deployed"] is True, res
+    got = {n["id"]: n for n in c._flows}
+    assert got["S"]["g"] == got["n2"]["g"] == "G"
+    assert sorted(got["G"]["nodes"]) == ["S", "n2"]
+    assert got["n1"]["g"] == "S" and got["S"]["nodes"] == ["n1"]
