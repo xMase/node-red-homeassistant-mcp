@@ -261,6 +261,7 @@ async def test_create_subflow_wrong_field_type_raises(settings_auto, tmp_path):
             outputs=[{"source": {"node_id": "a"}}], confirm=True)
 
 
+@pytest.mark.asyncio
 async def test_create_subflow_bad_output_source_raises(settings_auto, tmp_path):
     client = FakeNRClient(flows=[{"id": "tab1", "type": "tab", "label": "Main"}])
     store = BackupStore(str(tmp_path))

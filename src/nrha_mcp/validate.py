@@ -30,7 +30,7 @@ def _bad_fields(n) -> list[tuple[str, str]]:
     """(code, message) for each required or typed field that code downstream reads as typed."""
     if not isinstance(n, dict):
         return [("bad_field_type", f"Node {n!r} must be an object")]
-    nid = _str_id(n)
+    nid = n.get("id")  # as given, so the caller can find the node even when it is malformed
     bad = []
     if not n.get("id"):
         bad.append(("missing_id", f"Node missing 'id' (type {n.get('type', '?')})"))
@@ -86,7 +86,7 @@ def validate_flows(flows, *, focus_ids=None, registered_types=None):
         if nid in ids:
             errors.append(_finding("duplicate_id", nid, f"Duplicate node id '{nid}'", focus_ids))
         ids.add(nid)
-        if n.get("type") in _CONTAINER_TYPES:
+        if isinstance(n.get("type"), str) and n["type"] in _CONTAINER_TYPES:
             container_ids.add(nid)
 
     # second pass: per-node checks, on well-formed nodes only (the rest is in `errors` already)

@@ -150,6 +150,7 @@ async def test_commit_refuses_malformed_change(settings_auto):
                        rebuild=_moved("a", g=["G"]), summary="g", confirm=True)
     assert res["deployed"] is False and "in the change" in res["refused"]
     assert [f["message"] for f in res["checks"]["validation"]] == ["Node 'a': 'g' must be a string"]
+    assert res["preview"]["changed"]["a"]["g"]["after"] == ["G"]  # the refused change stays visible
     assert client.post_calls == [] and store.snapshots == []
 
 

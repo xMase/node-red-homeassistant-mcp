@@ -79,6 +79,7 @@ async def test_create_nodes_wrong_field_type_rejected(fake_client, settings_auto
     assert fake_client.post_calls == []
 
 
+@pytest.mark.asyncio
 async def test_create_nodes_duplicate_id_rejected(fake_client, settings_auto, tmp_path):
     from nrha_mcp.backup import BackupStore
     store = BackupStore(str(tmp_path))

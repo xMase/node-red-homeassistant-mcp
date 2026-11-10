@@ -39,14 +39,14 @@ def _vkey(f: dict) -> tuple:
     return (f["code"], f.get("node_id"), f["message"])
 
 
-def _malformed_refusal(flows, bad, existing):
+def _malformed_refusal(proposed, bad, existing):
     checks = {"layout": [], "validation": bad}
     if existing:
-        return flows, checks, {
+        return proposed, checks, {
             "refused": f"{len(bad)} malformed field(s) already in Node-RED",
             "hint": "Fix the nodes listed in checks.validation in the Node-RED editor, then retry.",
         }
-    return flows, checks, {
+    return proposed, checks, {
         "refused": f"{len(bad)} malformed field(s) in the change",
         "hint": "Fix the fields listed in checks.validation and retry.",
     }
@@ -61,7 +61,7 @@ def _prepare(flows, rebuild, gate):
     if not gate:
         return proposed, None, None
     if bad := validate.malformed(proposed):
-        return _malformed_refusal(flows, bad, existing=False)
+        return _malformed_refusal(proposed, bad, existing=False)
     proposed = geometry.refit(proposed, geometry.groups_to_refit(flows, proposed))
     layout = geometry.new_findings(flows, proposed)
     old = validate.validate_flows(flows)

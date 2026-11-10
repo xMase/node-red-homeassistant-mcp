@@ -128,12 +128,15 @@ def test_wrong_field_types_reported_without_crash():
              {"id": "b", "type": "link out", "z": "t1", "links": "abc"},
              {"id": "G", "type": "group", "z": "t1", "name": 5, "nodes": []},
              {"id": "c", "type": "debug", "z": "t1", "wires": [["a"]]},
+             {"id": "d", "type": ["tab"]},
+             {"id": 5, "type": "debug"},
              "not a node"]
     res = validate_flows(flows)
     msgs = sorted(e["message"] for e in res["errors"])
     assert all(e["code"] == "bad_field_type" for e in res["errors"])
-    assert msgs == ["Node 'G': 'name' must be a string", "Node 'a': 'g' must be a string",
-                    "Node 'b': 'links' must be a list of node ids", "Node 'not a node' must be an object"]
+    assert msgs == ["Node '5': 'id' must be a string", "Node 'G': 'name' must be a string",
+                    "Node 'a': 'g' must be a string", "Node 'b': 'links' must be a list of node ids",
+                    "Node 'd': 'type' must be a string", "Node 'not a node' must be an object"]
 
 
 def _link(id, type, links, **kw):
