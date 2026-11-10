@@ -6,7 +6,7 @@ rebuild(flows) closures so it re-runs on optimistic-lock conflict retry.
 
 import copy
 
-from . import layout
+from . import layout, validate
 from .client import NRError, NRNotFoundError
 from .deploy import commit
 
@@ -82,6 +82,8 @@ async def add_wire(client, store, settings, *, from_id, output_index, to_id, con
 
 
 async def create_nodes(client, store, settings, *, nodes, confirm=False, description=None):
+    if bad := validate.malformed(nodes):  # place_new in rebuild reads these fields as typed
+        raise NRError("; ".join(f["message"] for f in bad))
     for n in nodes:
         if not n.get("id") or not n.get("type"):
             raise NRError(f"Node missing required 'id' or 'type': {n}")

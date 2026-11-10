@@ -143,6 +143,28 @@ async def test_commit_refuses_new_validation_error(settings_auto):
     assert client.post_calls == []
 
 
+async def test_commit_refuses_malformed_change(settings_auto):
+    flows = [_tab(), _grp("G", [], 100, 100, 200, 200), _n("a", 1000, 1000)]
+    client, store = FakeNRClient(flows), StubStore()
+    res = await commit(client, store, settings_auto,
+                       rebuild=_moved("a", g=["G"]), summary="g", confirm=True)
+    assert res["deployed"] is False and "in the change" in res["refused"]
+    assert [f["message"] for f in res["checks"]["validation"]] == ["Node 'a': 'g' must be a string"]
+    assert client.post_calls == [] and store.snapshots == []
+
+
+async def test_commit_refuses_existing_malformed_before_rebuild(settings_auto):
+    flows = [_tab(), _n("a", 100, 100, g=["G"]), _n("b", 400, 100)]
+    client, store = FakeNRClient(flows), StubStore()
+
+    def rebuild(fl):
+        raise AssertionError("rebuild must not run on malformed flows")
+    res = await commit(client, store, settings_auto, rebuild=rebuild, summary="r", confirm=True)
+    assert res["deployed"] is False and "already in Node-RED" in res["refused"]
+    assert "editor" in res["hint"]
+    assert client.post_calls == [] and store.snapshots == []
+
+
 async def test_commit_reports_new_warning_without_blocking(settings_auto):
     flows = [_tab(), _n("a", 100, 100)]
 

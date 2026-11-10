@@ -119,6 +119,21 @@ def test_malformed_flat_wires_no_false_positive():
     flows = [_tab(), {"id": "n1", "type": "function", "z": "t1", "wires": ["n9"]}]
     res = validate_flows(flows)
     assert not any(e["code"] == "wire_to_missing" for e in res["errors"])
+    assert [e["code"] for e in res["errors"]] == ["bad_field_type"]
+
+
+def test_wrong_field_types_reported_without_crash():
+    flows = [_tab(),
+             {"id": "a", "type": "debug", "z": "t1", "g": ["G"], "wires": [["b"]]},
+             {"id": "b", "type": "link out", "z": "t1", "links": "abc"},
+             {"id": "G", "type": "group", "z": "t1", "name": 5, "nodes": []},
+             {"id": "c", "type": "debug", "z": "t1", "wires": [["a"]]},
+             "not a node"]
+    res = validate_flows(flows)
+    msgs = sorted(e["message"] for e in res["errors"])
+    assert all(e["code"] == "bad_field_type" for e in res["errors"])
+    assert msgs == ["Node 'G': 'name' must be a string", "Node 'a': 'g' must be a string",
+                    "Node 'b': 'links' must be a list of node ids", "Node 'not a node' must be an object"]
 
 
 def _link(id, type, links, **kw):

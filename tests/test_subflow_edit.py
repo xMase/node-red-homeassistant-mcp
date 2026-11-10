@@ -252,6 +252,15 @@ async def test_create_subflow_builds_definition_and_ports(settings_auto, tmp_pat
 
 
 @pytest.mark.asyncio
+async def test_create_subflow_wrong_field_type_raises(settings_auto, tmp_path):
+    client = FakeNRClient(flows=[{"id": "tab1", "type": "tab", "label": "Main"}])
+    with pytest.raises(NRError, match="'wires' must be a list of lists"):
+        await subflow_edit.create_subflow(
+            client, BackupStore(str(tmp_path)), settings_auto, name="x",
+            internal_nodes=[{"id": "a", "type": "change", "wires": ["b"]}],
+            outputs=[{"source": {"node_id": "a"}}], confirm=True)
+
+
 async def test_create_subflow_bad_output_source_raises(settings_auto, tmp_path):
     client = FakeNRClient(flows=[{"id": "tab1", "type": "tab", "label": "Main"}])
     store = BackupStore(str(tmp_path))

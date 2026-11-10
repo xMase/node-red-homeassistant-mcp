@@ -7,6 +7,7 @@ conflict) and reuses the sub-project A read resolvers in flows.py.
 import copy
 import secrets
 
+from . import validate
 from .client import NRError, NRNotFoundError  # noqa: F401  (NRNotFoundError raised via flows helpers)
 from .deploy import commit
 from .flows import _resolve_subflow, _find_subflow_def_id
@@ -122,6 +123,8 @@ async def delete_subflow(client, store, settings, *, subflow, cascade=False, con
 
 async def create_subflow(client, store, settings, *, name, internal_nodes, outputs,
                          input_to=None, status_from=None, env=None, confirm=False):
+    if bad := validate.malformed(internal_nodes):
+        raise NRError("; ".join(f["message"] for f in bad))
     for n in internal_nodes:
         if not n.get("id") or not n.get("type"):
             raise NRError(f"internal node missing 'id' or 'type': {n}")

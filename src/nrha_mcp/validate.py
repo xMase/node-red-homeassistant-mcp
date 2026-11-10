@@ -16,8 +16,44 @@ def _finding(code, node_id, message, focus_ids):
     return f
 
 
+def _ids(v) -> bool:
+    return isinstance(v, list) and all(isinstance(t, str) for t in v)
+
+
+def _str_id(n):
+    """The node's id when it is a non-empty string, else None."""
+    nid = n.get("id") if isinstance(n, dict) else None
+    return nid if isinstance(nid, str) and nid else None
+
+
+def _bad_fields(n) -> list[tuple[str, str]]:
+    """(code, message) for each required or typed field that code downstream reads as typed."""
+    if not isinstance(n, dict):
+        return [("bad_field_type", f"Node {n!r} must be an object")]
+    nid = _str_id(n)
+    bad = []
+    if not n.get("id"):
+        bad.append(("missing_id", f"Node missing 'id' (type {n.get('type', '?')})"))
+    if not n.get("type"):
+        bad.append(("missing_type", f"Node '{nid}' missing 'type'"))
+    bad += [("bad_field_type", f"Node '{nid}': '{k}' must be a string")
+            for k in ("id", "type", "z", "g", "name") if n.get(k) is not None and not isinstance(n[k], str)]
+    wires = n.get("wires")
+    if wires is not None and not (isinstance(wires, list) and all(_ids(o) for o in wires)):
+        bad.append(("bad_field_type", f"Node '{nid}': 'wires' must be a list of lists of node ids"))
+    for k, types in (("links", ("link out", "link in", "link call")), ("nodes", ("group",))):
+        if n.get("type") in types and n.get(k) is not None and not _ids(n[k]):
+            bad.append(("bad_field_type", f"Node '{nid}': '{k}' must be a list of node ids"))
+    return bad
+
+
+def malformed(flows, focus_ids=None) -> list[dict]:
+    """Missing id/type and wrongly typed fields. Lint, layout and the checks below assume these types."""
+    return [_finding(code, _str_id(n), msg, focus_ids) for n in flows for code, msg in _bad_fields(n)]
+
+
 def _check_links(flows, ids, errors, warnings, focus_ids):
-    by_id = {n["id"]: n for n in flows if n.get("id")}
+    by_id = {n["id"]: n for n in flows}
     for n in flows:
         ntype, nid = n.get("type"), n.get("id")
         if ntype not in ("link out", "link in", "link call") or not nid:
@@ -29,25 +65,23 @@ def _check_links(flows, ids, errors, warnings, focus_ids):
                 errors.append(_finding("link_ref_missing", nid,
                                        f"Node '{nid}' links to missing node '{target}'", focus_ids))
             elif ntype != "link call":
-                t = by_id[target]
-                if t.get("type") in ("link out", "link in") and nid not in (t.get("links") or []):
+                t = by_id.get(target)  # None: a malformed node, reported by malformed()
+                if t and t.get("type") in ("link out", "link in") and nid not in (t.get("links") or []):
                     warnings.append(_finding("link_one_way", target,
                                              f"Node '{nid}' links to '{target}' but '{target}' does not link back",
                                              focus_ids))
 
 
 def validate_flows(flows, *, focus_ids=None, registered_types=None):
-    errors = []
+    errors = malformed(flows, focus_ids)
     warnings = []
     ids = set()
     container_ids = set()
 
     # first pass: identity + container ids
     for n in flows:
-        nid = n.get("id")
+        nid = _str_id(n)
         if not nid:
-            errors.append(_finding("missing_id", None,
-                                   f"Node missing 'id' (type {n.get('type', '?')})", focus_ids))
             continue
         if nid in ids:
             errors.append(_finding("duplicate_id", nid, f"Duplicate node id '{nid}'", focus_ids))
@@ -55,21 +89,15 @@ def validate_flows(flows, *, focus_ids=None, registered_types=None):
         if n.get("type") in _CONTAINER_TYPES:
             container_ids.add(nid)
 
-    # second pass: per-node checks
-    for n in flows:
-        nid = n.get("id")
-        if not nid:
-            continue
-        ntype = n.get("type")
-        if not ntype:
-            errors.append(_finding("missing_type", nid, f"Node '{nid}' missing 'type'", focus_ids))
+    # second pass: per-node checks, on well-formed nodes only (the rest is in `errors` already)
+    ok = [n for n in flows if not _bad_fields(n)]
+    for n in ok:
+        nid, ntype = n["id"], n["type"]
         z = n.get("z")
         if z and z not in container_ids:
             errors.append(_finding("bad_z", nid,
                                    f"Node '{nid}' has z='{z}', not an existing tab/subflow", focus_ids))
         for out in n.get("wires", []) or []:
-            if not isinstance(out, list):  # tolerate a malformed (flat) wires from agent input
-                continue
             for target in out:
                 if target not in ids:
                     errors.append(_finding("wire_to_missing", nid,
@@ -90,7 +118,7 @@ def validate_flows(flows, *, focus_ids=None, registered_types=None):
             warnings.append(_finding("server_ref_missing", nid,
                                      f"Node '{nid}' references missing server config '{server}'", focus_ids))
 
-    _check_links(flows, ids, errors, warnings, focus_ids)
+    _check_links(ok, ids, errors, warnings, focus_ids)
 
     return {"valid": not errors, "errors": errors, "warnings": warnings, "checked": len(flows)}
 
@@ -111,7 +139,7 @@ async def validate_flow(client, *, nodes=None) -> dict:
     flows, _ = await client.get_flows()
     if nodes:
         candidate = flows + nodes
-        focus = {n["id"] for n in nodes if n.get("id")}
+        focus = {n["id"] for n in nodes if isinstance(n, dict) and isinstance(n.get("id"), str)}
     else:
         candidate, focus = flows, None
     registered = _registered_types(await client.get_nodes())

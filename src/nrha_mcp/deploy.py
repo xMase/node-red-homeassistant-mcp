@@ -11,9 +11,9 @@ def _now_iso() -> str:
 
 
 def diff_flows(before: list[dict], after: list[dict]) -> dict:
-    """Human-readable diff of two flow lists, keyed by node id."""
-    bmap = {n["id"]: n for n in before if "id" in n}
-    amap = {n["id"]: n for n in after if "id" in n}
+    """Human-readable diff of two flow lists, keyed by node id (nodes with a malformed id are skipped)."""
+    keyed = lambda fl: {n["id"]: n for n in fl if isinstance(n, dict) and isinstance(n.get("id"), str)}
+    bmap, amap = keyed(before), keyed(after)
     added = [i for i in amap if i not in bmap]
     removed = [i for i in bmap if i not in amap]
     changed: dict[str, dict] = {}
@@ -39,11 +39,29 @@ def _vkey(f: dict) -> tuple:
     return (f["code"], f.get("node_id"), f["message"])
 
 
+def _malformed_refusal(flows, bad, existing):
+    checks = {"layout": [], "validation": bad}
+    if existing:
+        return flows, checks, {
+            "refused": f"{len(bad)} malformed field(s) already in Node-RED",
+            "hint": "Fix the nodes listed in checks.validation in the Node-RED editor, then retry.",
+        }
+    return flows, checks, {
+        "refused": f"{len(bad)} malformed field(s) in the change",
+        "hint": "Fix the fields listed in checks.validation and retry.",
+    }
+
+
 def _prepare(flows, rebuild, gate):
     """Rebuild, refit stale group boxes, run the gate. Returns (proposed, checks, refusal|None)."""
+    # wrong field types crash rebuild, refit and lint: refuse them before any of those runs
+    if gate and (bad := validate.malformed(flows)):
+        return _malformed_refusal(flows, bad, existing=True)
     proposed = rebuild(flows)
     if not gate:
         return proposed, None, None
+    if bad := validate.malformed(proposed):
+        return _malformed_refusal(flows, bad, existing=False)
     proposed = geometry.refit(proposed, geometry.groups_to_refit(flows, proposed))
     layout = geometry.new_findings(flows, proposed)
     old = validate.validate_flows(flows)

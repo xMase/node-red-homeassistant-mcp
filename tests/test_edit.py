@@ -72,6 +72,13 @@ async def test_create_nodes_validates_and_writes(fake_client, settings_auto, tmp
 
 
 @pytest.mark.asyncio
+async def test_create_nodes_wrong_field_type_rejected(fake_client, settings_auto, tmp_path):
+    with pytest.raises(NRError, match="'g' must be a string"):
+        await edit.create_nodes(fake_client, BackupStore(str(tmp_path)), settings_auto,
+            nodes=[{"id": "x1", "type": "debug", "z": "tab1", "g": ["G"]}], confirm=True)
+    assert fake_client.post_calls == []
+
+
 async def test_create_nodes_duplicate_id_rejected(fake_client, settings_auto, tmp_path):
     from nrha_mcp.backup import BackupStore
     store = BackupStore(str(tmp_path))

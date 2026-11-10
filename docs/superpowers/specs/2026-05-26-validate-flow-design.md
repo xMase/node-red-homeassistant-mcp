@@ -59,6 +59,7 @@ Pure (no I/O); takes and returns plain dicts.
 | `missing_id` | a node has no `id` |
 | `missing_type` | a node has no `type` |
 | `duplicate_id` | two nodes share an `id` |
+| `bad_field_type` | a node is not an object, or `id`/`type`/`z`/`g`/`name` is not a string, or `wires` is not a list of lists of ids, or a link node's `links` / a group's `nodes` is not a list of ids. Other checks skip that node. The deploy gate refuses it before `rebuild` (already in Node-RED) or before `refit`/`lint` (in the change). Added 2026-11-10. |
 | `wire_to_missing` | a node's `wires` references an id not in `flows` |
 | `bad_z` | a node's `z` is non-empty and is not the id of an existing `tab`/`subflow` |
 | `group_member_missing` | a `group` node's `nodes` lists an id not in `flows` |
