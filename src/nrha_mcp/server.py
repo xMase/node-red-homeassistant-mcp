@@ -267,9 +267,7 @@ async def nr_add_wire(from_id: str, output_index: int, to_id: str, confirm: bool
 
 @mcp.tool()
 async def nr_create_nodes(nodes: list[dict], confirm: bool = False, description: str | None = None) -> str:
-    """Create nodes/groups (each needs id,type; tab nodes also need z). Confirm-gated,
-    backup-first. Follow the server instructions for HA-node authoring, layout, and
-    grouping (a group needs both its 'nodes' member list AND g=<groupId> on each member)."""
+    """Create nodes/groups (each needs id,type; flow nodes need z). Omit x/y and the server places them left→right in free space; group boxes are sized by the server. A group needs its 'nodes' list AND g=<groupId> on each member. Confirm-gated, backup-first."""
     return await _wrap(lambda: edit.create_nodes(client, store, settings, nodes=nodes, confirm=confirm, description=description))
 
 

@@ -6,6 +6,7 @@ rebuild(flows) closures so it re-runs on optimistic-lock conflict retry.
 
 import copy
 
+from . import layout
 from .client import NRError, NRNotFoundError
 from .deploy import commit
 
@@ -98,7 +99,7 @@ async def create_nodes(client, store, settings, *, nodes, confirm=False, descrip
                 raise NRError(f"Target tab '{z}' not found for node '{n['id']}'")
             if n["id"] in existing:
                 raise NRError(f"Node ID '{n['id']}' already exists")
-        return copy.deepcopy(flows) + copy.deepcopy(nodes)
+        return copy.deepcopy(flows) + layout.place_new(flows, nodes)
 
     summary = description or f"create {len(nodes)} node(s): {[n['id'] for n in nodes]}"
     return await commit(client, store, settings, rebuild=rebuild, summary=summary, confirm=confirm)

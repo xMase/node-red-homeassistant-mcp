@@ -185,3 +185,27 @@ async def test_restore_backup_bypasses_gate(settings_auto, tmp_path):
     client = FakeNRClient([{"id": "t", "type": "tab", "label": "T"}])
     res = await edit.restore_backup(client, store, settings_auto, path=str(path), confirm=True)
     assert res["deployed"] is True
+
+
+async def test_create_nodes_new_group_gets_box(fake_client, settings_auto, tmp_path):
+    store = BackupStore(str(tmp_path))
+    tab = next(f["id"] for f in SAMPLE_FLOWS if f.get("type") == "tab")
+    nodes = [
+        {"id": "ng", "type": "group", "z": tab, "name": "G", "nodes": ["na", "nb"]},
+        {"id": "na", "type": "inject", "z": tab, "g": "ng", "wires": [["nb"]]},
+        {"id": "nb", "type": "debug", "z": tab, "g": "ng", "wires": []},
+    ]
+    res = await edit.create_nodes(fake_client, store, settings_auto, nodes=nodes, confirm=True)
+    assert res["deployed"] is True
+    posted = {n["id"]: n for n in fake_client.post_calls[-1][0]}
+    g = posted["ng"]
+    for m in ("na", "nb"):
+        assert g["x"] < posted[m]["x"] < g["x"] + g["w"] and g["y"] < posted[m]["y"] < g["y"] + g["h"]
+
+
+async def test_create_nodes_config_node_not_placed(fake_client, settings_auto, tmp_path):
+    store = BackupStore(str(tmp_path))
+    await edit.create_nodes(fake_client, store, settings_auto,
+                            nodes=[{"id": "cfgx", "type": "mqtt-broker", "z": ""}], confirm=True)
+    posted = {n["id"]: n for n in fake_client.post_calls[-1][0]}
+    assert "x" not in posted["cfgx"] and "y" not in posted["cfgx"]
