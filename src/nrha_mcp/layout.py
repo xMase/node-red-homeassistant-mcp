@@ -1,6 +1,7 @@
 """Layout engine: layout report and automatic placement of new nodes."""
 
 import copy
+import hashlib
 import math
 
 from . import geometry
@@ -315,6 +316,33 @@ def _tidy_group(by_id: dict, g: dict) -> None:
         m["x"], m["y"] = _snap(m["x"] + tx - new[0]), _snap(m["y"] + ty - new[1])
 
 
+def _pick_group(groups: list[dict], group: str, flow: str) -> list[dict]:
+    """The one group matching an id or a unique case-insensitive name substring."""
+    hits = [g for g in groups if g["id"] == group] or \
+           [g for g in groups if group.lower() in (g.get("name") or "").lower()]
+    if len(hits) != 1:
+        raise NRNotFoundError(f"Group '{group}' not found or ambiguous in '{flow}'")
+    return hits
+
+
+def _repack_overlaps(before: list[dict], result: list[dict], cid: str) -> list[dict]:
+    """Repack nested siblings (innermost parent first), then top-level groups, where `result`
+    has a group-overlap that `before` did not."""
+    by_id = {n["id"]: n for n in result if "id" in n}
+    parents = sorted({g["g"] for g in by_id.values() if g.get("type") == "group" and g.get("g")
+                      and g.get("z") == cid},
+                     key=lambda p: -len(geometry._chain(by_id, p)))  # innermost first
+    for pid in parents:
+        kids = {k["id"] for k in by_id.values() if k.get("type") == "group" and k.get("g") == pid}
+        if any(f["code"] == "group-overlap" and set(f["ids"]) <= kids
+               for f in geometry.new_findings(before, result)):
+            result = geometry.refit(pack_groups(result, cid, order="current", parent=pid), {pid})
+            by_id = {n["id"]: n for n in result if "id" in n}
+    if any(f["code"] == "group-overlap" for f in geometry.new_findings(before, result)):
+        result = pack_groups(result, cid, order="current")
+    return result
+
+
 async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: str | None = None,
                       confirm: bool = False) -> dict:
     """Re-lay out members of each group by wires; see the nr_tidy_layout tool."""
@@ -322,11 +350,7 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
     cid = _resolve_container(all_flows, flow)["id"]
     groups = [g for g in all_flows if g.get("type") == "group" and g.get("z") == cid]
     if group is not None:
-        hits = [g for g in groups if g["id"] == group] or \
-               [g for g in groups if group.lower() in (g.get("name") or "").lower()]
-        if len(hits) != 1:
-            raise NRNotFoundError(f"Group '{group}' not found or ambiguous in '{flow}'")
-        groups = hits
+        groups = _pick_group(groups, group, flow)
     scope = {g["id"] for g in groups}
     skipped: list[str] = []
 
@@ -351,18 +375,7 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
             n["y"] = _snap(bottom + MARGIN + geometry.node_size(n)[1] / 2)
             n["x"] = _snap(n["x"])
         result = geometry.refit(result, all_ids)
-        by_id = {n["id"]: n for n in result if "id" in n}
-        parents = sorted({g["g"] for g in by_id.values() if g.get("type") == "group" and g.get("g")
-                          and g.get("z") == cid},
-                         key=lambda p: -len(geometry._chain(by_id, p)))  # innermost first
-        for pid in parents:
-            kids = {k["id"] for k in by_id.values() if k.get("type") == "group" and k.get("g") == pid}
-            if any(f["code"] == "group-overlap" and set(f["ids"]) <= kids
-                   for f in geometry.new_findings(flows, result)):
-                result = geometry.refit(pack_groups(result, cid, order="current", parent=pid), {pid})
-                by_id = {n["id"]: n for n in result if "id" in n}
-        if any(f["code"] == "group-overlap" for f in geometry.new_findings(flows, result)):
-            result = pack_groups(result, cid, order="current")
+        result = _repack_overlaps(flows, result, cid)
         only_geometry(flows, result)
         return result
 
@@ -388,3 +401,93 @@ async def arrange_groups(client: NRClient, store, settings, *, flow: str, order:
 
     return await commit(client, store, settings, rebuild=rebuild,
                         summary=f"Arrange groups of '{flow}' ({order})", confirm=confirm, gate=True)
+
+
+def _label(n: dict) -> str:
+    return n.get("name") or n.get("type") or ""
+
+
+def _new_id(seed: str, used: set[str]) -> str:
+    """Deterministic 16-hex id (a 409 rerun must give the same ids), bumped on collision."""
+    i = 0
+    while (nid := hashlib.sha256(f"{seed}:{i}".encode()).hexdigest()[:16]) in used:
+        i += 1
+    used.add(nid)
+    return nid
+
+
+def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
+    result = copy.deepcopy(flows)
+    by_id = {n["id"]: n for n in result if "id" in n}
+    used = set(by_id)
+
+    def crosses(s, t):
+        a, b = s.get("g"), t.get("g")
+        return bool(a and b and a != b and b not in geometry._chain(by_id, a)
+                    and a not in geometry._chain(by_id, b) and (only is None or only in (a, b)))
+
+    outs: dict[tuple, list[dict]] = {}  # (source id, port) -> crossing targets, wire order
+    for s in result:
+        if s.get("z") != cid:
+            continue
+        for p, port in enumerate(s.get("wires") or []):
+            for tid in port or []:
+                t = by_id.get(tid)
+                if t and crosses(s, t):
+                    outs.setdefault((s["id"], p), []).append(t)
+    if not outs:
+        raise NRError("no wires between groups to decouple")
+
+    def xs(gid):
+        return [m["x"] for i in by_id[gid].get("nodes") or [] if (m := by_id.get(i))
+                and m.get("type") != "group" and geometry._num(m.get("x"))]
+
+    ins: dict[str, dict] = {}
+    new: list[dict] = []
+    for (sid, p), targets in outs.items():
+        s = by_id[sid]
+        lo = {"id": _new_id(f"out:{sid}:{p}", used), "type": "link out", "mode": "link", "z": cid,
+              "g": s["g"], "links": [], "wires": [], "name": "→ " + ", ".join(_label(t) for t in targets)}
+        if xs(s["g"]) and geometry._num(s.get("y")):
+            lo["x"], lo["y"] = _snap(max(xs(s["g"])) + COL_W), _snap(s["y"])
+        for t in targets:
+            if t["id"] not in ins:
+                li = {"id": _new_id(f"in:{t['id']}", used), "type": "link in", "z": cid, "g": t["g"],
+                      "links": [], "wires": [[t["id"]]], "name": " →"}
+                if xs(t["g"]) and geometry._num(t.get("y")):
+                    li["x"], li["y"] = _snap(min(xs(t["g"])) - COL_W), _snap(t["y"])
+                ins[t["id"]] = li
+                li["_src"] = []
+            ins[t["id"]]["links"].append(lo["id"])
+            ins[t["id"]]["_src"].append(_label(s))
+            lo["links"].append(ins[t["id"]]["id"])
+        ids = {t["id"] for t in targets}
+        port = s["wires"][p]
+        first = next(i for i, w in enumerate(port) if w in ids)
+        s["wires"][p] = [w for i, w in enumerate(port) if w not in ids or i == first]
+        s["wires"][p][first] = lo["id"]
+        new.append(lo)
+    for li in ins.values():
+        li["name"] = ", ".join(li.pop("_src")) + " →"
+    new += ins.values()
+    for n in new:
+        by_id[n["g"]].setdefault("nodes", []).append(n["id"])
+    result += new
+    return geometry.refit(result, {n["g"] for n in new})
+
+
+async def decouple_groups(client: NRClient, store, settings, *, flow: str, group: str | None = None,
+                          confirm: bool = False) -> dict:
+    """Replace wires between groups with link out/in pairs; see the nr_decouple_groups tool."""
+    all_flows, _ = await client.get_flows()
+    cid = _resolve_container(all_flows, flow)["id"]
+    only = None
+    if group is not None:
+        only = _pick_group([g for g in all_flows if g.get("type") == "group" and g.get("z") == cid],
+                           group, flow)[0]["id"]
+
+    def rebuild(flows):
+        return _repack_overlaps(flows, _decouple(flows, cid, only), cid)
+
+    return await commit(client, store, settings, rebuild=rebuild,
+                        summary=f"Decouple groups of '{flow}'", confirm=confirm)

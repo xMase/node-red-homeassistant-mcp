@@ -372,3 +372,93 @@ async def test_arrange_only_geometry(settings_propose):
         await layout.arrange_groups(_client(fl), _Store(), settings_propose, flow="T", order="bogus")
     with pytest.raises(NRError):
         await layout.arrange_groups(_client(fl), _Store(), settings_propose, flow="T", columns=0)
+
+
+def _dec_flows():
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "A", "type": "group", "z": "t", "name": "Src", "nodes": ["S"]},
+          {"id": "B", "type": "group", "z": "t", "name": "Dst", "nodes": ["T1", "T2"]},
+          {"id": "S", "type": "inject", "z": "t", "g": "A", "x": 100, "y": 100, "wires": [["T1", "T2"]]},
+          {"id": "T1", "type": "debug", "z": "t", "g": "B", "name": "one", "x": 100, "y": 400, "wires": []},
+          {"id": "T2", "type": "debug", "z": "t", "g": "B", "x": 100, "y": 480, "wires": []}]
+    _gbox(fl, "A")
+    _gbox(fl, "B")
+    return fl
+
+
+async def _decouple(fl, settings, **kw):
+    c = _client(fl)
+    r = await layout.decouple_groups(c, _Store(), settings, flow="T", confirm=True, **kw)
+    return c, r
+
+
+async def test_decouple_one_link_out_per_port(settings_auto):
+    c, r = await _decouple(_dec_flows(), settings_auto)
+    assert r["deployed"] is True, r
+    by_id = {n["id"]: n for n in c._flows}
+    outs = [n for n in c._flows if n["type"] == "link out"]
+    ins = [n for n in c._flows if n["type"] == "link in"]
+    assert len(outs) == 1 and len(ins) == 2
+    o = outs[0]
+    assert o["g"] == "A" and o["id"] in by_id["A"]["nodes"] and sorted(o["links"]) == sorted(i["id"] for i in ins)
+    assert by_id["S"]["wires"] == [[o["id"]]]
+    assert all(i["g"] == "B" and i["id"] in by_id["B"]["nodes"] and i["links"] == [o["id"]] for i in ins)
+    assert {i["wires"][0][0] for i in ins} == {"T1", "T2"}
+    assert all(len(n["id"]) == 16 for n in outs + ins)
+    assert o["x"] == 100 + layout.COL_W and o["y"] == 100 and o["name"] == "→ one, debug"
+
+
+async def test_decouple_refs_reciprocal_and_valid(settings_auto):
+    from nrha_mcp.validate import validate_flows
+    c, _ = await _decouple(_dec_flows(), settings_auto)
+    res = validate_flows(c._flows)
+    assert not [f for f in res["errors"] + res["warnings"] if f["code"].startswith("link_")]
+
+
+async def test_decouple_skips_ungrouped_and_nested(settings_auto):
+    fl = _dec_flows()
+    fl += [{"id": "U", "type": "inject", "z": "t", "x": 500, "y": 100, "wires": [["T1"]]},
+           {"id": "P", "type": "group", "z": "t", "name": "Par", "nodes": ["A"]}]
+    next(n for n in fl if n["id"] == "A")["g"] = "P"
+    next(n for n in fl if n["id"] == "S")["wires"] = [["T1", "m"]]
+    fl.append({"id": "m", "type": "debug", "z": "t", "g": "P", "x": 100, "y": 200, "wires": []})
+    next(n for n in fl if n["id"] == "P")["nodes"].append("m")
+    _gbox(fl, "A")
+    _gbox(fl, "P")
+    c, _ = await _decouple(fl, settings_auto)
+    s = next(n for n in c._flows if n["id"] == "S")
+    outs = [n for n in c._flows if n["type"] == "link out"]
+    assert len(outs) == 1 and s["wires"] == [[outs[0]["id"], "m"]]  # S->m is nested (P holds A): kept
+    assert next(n for n in c._flows if n["id"] == "U")["wires"] == [["T1"]]  # ungrouped source untouched
+
+
+async def test_decouple_group_filter(settings_propose):
+    fl = _dec_flows()
+    fl += [{"id": "C", "type": "group", "z": "t", "name": "Other", "nodes": ["X"]},
+           {"id": "X", "type": "debug", "z": "t", "g": "C", "x": 600, "y": 100, "wires": []}]
+    next(n for n in fl if n["id"] == "T2")["wires"] = [["X"]]
+    _gbox(fl, "C")
+    r = await layout.decouple_groups(_client(fl), _Store(), settings_propose, flow="T", group="other")
+    assert len(r["preview"]["added"]) == 2 and "S" not in r["preview"]["changed"]  # only T2 -> X crosses
+    with pytest.raises(NRNotFoundError):
+        await layout.decouple_groups(_client(fl), _Store(), settings_propose, flow="T", group="zzz")
+
+
+async def test_decouple_nothing_to_do_errors(settings_propose):
+    fl = _dec_flows()
+    next(n for n in fl if n["id"] == "S")["wires"] = [[]]
+    with pytest.raises(NRError, match="no wires between groups"):
+        await layout.decouple_groups(_client(fl), _Store(), settings_propose, flow="T")
+
+
+async def test_decouple_growth_repacks_not_refused(settings_auto):
+    fl = _dec_flows()
+    a = next(n for n in fl if n["id"] == "A")
+    fl += [{"id": "H", "type": "group", "z": "t", "name": "Neigh", "nodes": ["n"],
+            "x": a["x"] + a["w"] + 20, "y": a["y"], "w": 160, "h": 80},
+           {"id": "n", "type": "debug", "z": "t", "g": "H", "x": a["x"] + a["w"] + 100,
+            "y": a["y"] + 40, "wires": []}]
+    _gbox(fl, "H")
+    c, r = await _decouple(fl, settings_auto)
+    assert r["deployed"] is True, r
+    assert not [f for f in geometry.lint(c._flows, "t") if f["code"] == "group-overlap"]

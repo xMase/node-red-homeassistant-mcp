@@ -260,6 +260,12 @@ async def nr_arrange_groups(flow: str, order: str = "connected", columns: int | 
 
 
 @mcp.tool()
+async def nr_decouple_groups(flow: str, group: str | None = None, confirm: bool = False) -> str:
+    """Optional: replace wires that run between two different groups with link out/link in pairs, so groups can move independently. Use when such a wire is long and crosses other groups. Confirm-gated, backup-first."""
+    return await _wrap(lambda: layout.decouple_groups(client, store, settings, flow=flow, group=group, confirm=confirm))
+
+
+@mcp.tool()
 async def nr_safe_deploy(node_id: str, fields: dict, confirm: bool = False, description: str | None = None) -> str:
     """Patch one node's fields. In propose mode previews unless confirm=true. Backup-first."""
     return await _wrap(lambda: edit.safe_deploy(client, store, settings, node_id=node_id, fields=fields, confirm=confirm, description=description))
