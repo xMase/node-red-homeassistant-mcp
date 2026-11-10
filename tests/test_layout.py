@@ -683,6 +683,21 @@ async def test_tidy_mixed_width_gap_is_standard(settings_auto):
     assert gap <= rb[0] - ra[2] < gap + geometry.GRID  # grid rounding adds less than one cell
 
 
+async def test_tidy_half_cell_offset_keeps_columns_even(settings_auto):
+    # group x = 34 (14 mod 20, as the editor draws it) puts 100 px nodes on half grid cells
+    ids = ["a", "b", "c", "d"]
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ids}]
+    fl += [{"id": i, "type": "change", "z": "t", "g": "G", "name": "x", "x": 100 + 37 * k, "y": 100,
+            "wires": [[ids[k + 1]]] if k < 3 else [[]]} for k, i in enumerate(ids)]
+    _gbox(fl, "G")
+    fl[1]["x"] = 34
+    out = await _tidy_result(settings_auto, fl)
+    xs = [next(n for n in out if n["id"] == i)["x"] for i in ids]
+    assert [b - a for a, b in zip(xs, xs[1:])] == [layout.COL_W] * 3
+    assert all(x % geometry.GRID == 0 for x in xs)
+
+
 def test_place_new_long_names_do_not_overlap():
     new = [{"id": i, "type": "function", "z": "tA", "name": i * 40, "wires": [[n]] if n else [[]]}
            for i, n in (("a", "b"), ("b", "c"), ("c", None))]

@@ -341,8 +341,10 @@ def _tidy_group(by_id: dict, g: dict) -> None:
         m["x"], m["y"] = rel[m["id"]]
     new = geometry.member_box(by_id, g)
     tx, ty = (g["x"], g["y"]) if geometry._num(g.get("x")) and geometry._num(g.get("y")) else old[:2]
+    # snap the shift once: per-node rounding of a half-cell shift alternates up and down
+    dx, dy = _snap(tx - new[0]), _snap(ty - new[1])
     for m in members:
-        m["x"], m["y"] = _snap(m["x"] + tx - new[0]), _snap(m["y"] + ty - new[1])
+        m["x"], m["y"] = m["x"] + dx, m["y"] + dy
 
 
 def _pick_group(groups: list[dict], group: str, flow: str) -> list[dict]:
