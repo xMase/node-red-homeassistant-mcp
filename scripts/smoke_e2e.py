@@ -267,10 +267,17 @@ async def run_smoke():
             # (e) happy path: previews return no error/refused
             chk = _parse(await session.call_tool("nr_layout_check", {"flow": ids["tab"]}))
             assert "error" not in chk, f"layout_check: {chk}"
-            create = _parse(await session.call_tool("nr_create_nodes", {"nodes": [
-                {"id": f"dbg{ids['tab'][3:]}", "type": "debug", "z": ids["tab"], "name": "smoke-dbg", "wires": []}]}))
-            assert "error" not in create and "refused" not in create, f"create_nodes: {create}"
-            assert '"x"' in json.dumps(create.get("preview", create)), f"no x placed in preview: {create}"
+            dbg_id = f"dbg{ids['tab'][3:]}"
+            create = _parse(await session.call_tool("nr_create_nodes", {"confirm": True, "nodes": [
+                {"id": dbg_id, "type": "debug", "z": ids["tab"], "name": "smoke-dbg", "wires": []}]}))
+            assert create.get("deployed") is True, f"create_nodes: {create}"
+            async with httpx.AsyncClient(timeout=10.0) as http:
+                r = await http.get(f"{NR_URL}/flows", headers={"Node-RED-API-Version": "v2"})
+                r.raise_for_status()
+            dbg = next(n for n in r.json()["flows"] if n["id"] == dbg_id)
+            for axis in ("x", "y"):
+                v = dbg.get(axis)
+                assert isinstance(v, (int, float)) and v % 20 == 0, f"{axis} not placed on the grid: {dbg}"
             for tool in ("nr_arrange_groups", "nr_decouple_groups"):
                 res = _parse(await session.call_tool(tool, {"flow": ids["tab"]}))
                 assert "error" not in res and "refused" not in res, f"{tool}: {res}"
