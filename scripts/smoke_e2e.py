@@ -265,23 +265,33 @@ async def run_smoke():
             print("  (c) OK: dependant restarted")
 
             # (e) happy path: previews return no error/refused
-            chk = _parse(await session.call_tool("nr_layout_check", {"flow": ids["tab"]}))
-            assert "error" not in chk, f"layout_check: {chk}"
-            dbg_id = f"dbg{ids['tab'][3:]}"
+            # second group built with the tools: no x/y/w/h, the server places and sizes it
+            sfx = ids["tab"][3:]
+            dbg_id, grp2_id = f"dbg{sfx}", f"sink{sfx}"
             create = _parse(await session.call_tool("nr_create_nodes", {"confirm": True, "nodes": [
-                {"id": dbg_id, "type": "debug", "z": ids["tab"], "name": "smoke-dbg", "wires": []}]}))
+                {"id": grp2_id, "type": "group", "z": ids["tab"], "name": "smoke sink",
+                 "style": {"label": True}, "nodes": [dbg_id]},
+                {"id": dbg_id, "type": "debug", "z": ids["tab"], "g": grp2_id, "name": "smoke-dbg", "wires": []}]}))
             assert create.get("deployed") is True, f"create_nodes: {create}"
             async with httpx.AsyncClient(timeout=10.0) as http:
                 r = await http.get(f"{NR_URL}/flows", headers={"Node-RED-API-Version": "v2"})
                 r.raise_for_status()
-            dbg = next(n for n in r.json()["flows"] if n["id"] == dbg_id)
+            by_id = {n["id"]: n for n in r.json()["flows"]}
             for axis in ("x", "y"):
-                v = dbg.get(axis)
-                assert isinstance(v, (int, float)) and v % 20 == 0, f"{axis} not placed on the grid: {dbg}"
+                v = by_id[dbg_id].get(axis)
+                assert isinstance(v, (int, float)) and v % 20 == 0, f"{axis} not placed on the grid: {by_id[dbg_id]}"
+            for key in ("x", "y", "w", "h"):
+                assert isinstance(by_id[grp2_id].get(key), (int, float)), f"group {key} not set: {by_id[grp2_id]}"
+            wire = _parse(await session.call_tool("nr_add_wire", {
+                "from_id": ids["fn"], "output_index": 0, "to_id": dbg_id, "confirm": True}))
+            assert wire.get("deployed") is True, f"add_wire: {wire}"
+            chk = _parse(await session.call_tool("nr_layout_check", {"flow": ids["tab"]}))
+            assert "error" not in chk, f"layout_check: {chk}"
             for tool in ("nr_arrange_groups", "nr_decouple_groups"):
                 res = _parse(await session.call_tool(tool, {"flow": ids["tab"]}))
                 assert "error" not in res and "refused" not in res, f"{tool}: {res}"
-            print("  (e) OK: layout_check, create_nodes, arrange/decouple previews")
+            assert res["preview"]["added"], f"decouple preview adds no link nodes: {res}"
+            print("  (e) OK: placement, cross-group wire, layout_check, arrange/decouple previews")
 
     print("\n=== ALL ASSERTIONS PASSED ===\n")
 
