@@ -1,0 +1,216 @@
+{
+  "flows": [
+    {
+      "id": "fxtab",
+      "type": "tab",
+      "label": "Geometry fixture",
+      "disabled": false,
+      "info": ""
+    },
+    {
+      "id": "52b61392027831eb",
+      "type": "group",
+      "z": "fxtab",
+      "g": "45c4419eb32a6bdd",
+      "name": "G-inner",
+      "style": {
+        "label": true
+      },
+      "nodes": [
+        "fx_short"
+      ],
+      "x": 444,
+      "y": 159,
+      "w": 152,
+      "h": 82
+    },
+    {
+      "id": "45c4419eb32a6bdd",
+      "type": "group",
+      "z": "fxtab",
+      "name": "G-outer",
+      "style": {
+        "label": true
+      },
+      "nodes": [
+        "fx_tick",
+        "fx_sw",
+        "fx_dbg",
+        "52b61392027831eb"
+      ],
+      "x": 44,
+      "y": 39,
+      "w": 578,
+      "h": 228
+    },
+    {
+      "id": "15c2d8df053ba3f3",
+      "type": "group",
+      "z": "fxtab",
+      "name": "G-links",
+      "style": {
+        "label": true
+      },
+      "nodes": [
+        "fx_long",
+        "fx_lout",
+        "fx_lin"
+      ],
+      "x": 64,
+      "y": 359,
+      "w": 557,
+      "h": 142
+    },
+    {
+      "id": "fx_tick",
+      "type": "inject",
+      "z": "fxtab",
+      "g": "45c4419eb32a6bdd",
+      "name": "tick",
+      "props": [
+        {
+          "p": "payload"
+        }
+      ],
+      "repeat": "",
+      "crontab": "",
+      "once": false,
+      "onceDelay": 0.1,
+      "topic": "",
+      "payload": "",
+      "payloadType": "date",
+      "x": 140,
+      "y": 100,
+      "wires": [
+        [
+          "fx_sw"
+        ]
+      ]
+    },
+    {
+      "id": "fx_sw",
+      "type": "switch",
+      "z": "fxtab",
+      "g": "45c4419eb32a6bdd",
+      "name": "sw",
+      "property": "payload",
+      "propertyType": "msg",
+      "rules": [
+        {
+          "t": "eq",
+          "v": "a",
+          "vt": "str"
+        },
+        {
+          "t": "eq",
+          "v": "b",
+          "vt": "str"
+        },
+        {
+          "t": "else"
+        }
+      ],
+      "checkall": "true",
+      "repair": false,
+      "outputs": 3,
+      "x": 320,
+      "y": 100,
+      "wires": [
+        [
+          "fx_dbg"
+        ],
+        [
+          "fx_short"
+        ],
+        []
+      ]
+    },
+    {
+      "id": "fx_dbg",
+      "type": "debug",
+      "z": "fxtab",
+      "g": "45c4419eb32a6bdd",
+      "name": "dbg",
+      "active": true,
+      "tosidebar": true,
+      "console": false,
+      "tostatus": false,
+      "complete": "false",
+      "targetType": "msg",
+      "statusVal": "",
+      "statusType": "auto",
+      "x": 500,
+      "y": 80,
+      "wires": []
+    },
+    {
+      "id": "fx_short",
+      "type": "function",
+      "z": "fxtab",
+      "g": "52b61392027831eb",
+      "name": "short",
+      "func": "return msg;",
+      "outputs": 1,
+      "timeout": 0,
+      "noerr": 0,
+      "initialize": "",
+      "finalize": "",
+      "libs": [],
+      "x": 520,
+      "y": 200,
+      "wires": [
+        []
+      ]
+    },
+    {
+      "id": "fx_long",
+      "type": "function",
+      "z": "fxtab",
+      "g": "15c2d8df053ba3f3",
+      "name": "a much longer function name for width",
+      "func": "return msg;",
+      "outputs": 1,
+      "timeout": 0,
+      "noerr": 0,
+      "initialize": "",
+      "finalize": "",
+      "libs": [],
+      "x": 240,
+      "y": 400,
+      "wires": [
+        [
+          "fx_lout"
+        ]
+      ]
+    },
+    {
+      "id": "fx_lout",
+      "type": "link out",
+      "z": "fxtab",
+      "g": "15c2d8df053ba3f3",
+      "name": "",
+      "mode": "link",
+      "links": [
+        "fx_lin"
+      ],
+      "x": 480,
+      "y": 400,
+      "wires": []
+    },
+    {
+      "id": "fx_lin",
+      "type": "link in",
+      "z": "fxtab",
+      "g": "15c2d8df053ba3f3",
+      "name": "",
+      "links": [
+        "fx_lout"
+      ],
+      "x": 580,
+      "y": 460,
+      "wires": [
+        []
+      ]
+    }
+  ]
+}
