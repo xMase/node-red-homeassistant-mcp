@@ -614,3 +614,52 @@ def test_place_new_long_names_do_not_overlap():
            for i, n in (("a", "b"), ("b", "c"), ("c", None))]
     out = layout.place_new([{"id": "tA", "type": "tab"}], new)
     assert [f for f in geometry.lint(out, "tA") if f["code"] == "node-overlap"] == []
+
+
+def _stack_grp(fl, gid, ids, x0, y0, name):
+    fl.append({"id": gid, "type": "group", "z": "t", "name": name, "nodes": list(ids)})
+    for i, nid in enumerate(ids):
+        fl.append({"id": nid, "type": "debug", "z": "t", "g": gid, "x": x0, "y": y0 + i * 80, "wires": []})
+    _gbox(fl, gid)
+
+
+def _codes(flows, code, ids):
+    return [f for f in geometry.lint(flows, "t") if f["code"] == code and set(f["ids"]) <= set(ids)]
+
+
+async def test_tidy_stray_step_leaves_neighbour_members(settings_auto):
+    fl = _tidy_flows()
+    _stack_grp(fl, "H", ["h1", "h2", "h3"], 260, 100, "Neigh")  # H's box sits inside the grown G
+    g = next(n for n in fl if n["id"] == "G")
+    g["nodes"] = ["c", "b", "a"]
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = {n["id"]: n for n in c._flows}
+    assert all(got[i]["g"] == "H" for i in ("h1", "h2", "h3"))
+    assert not _codes(c._flows, "node-overlap", ("h1", "h2", "h3"))
+    assert len({(got[i]["x"], got[i]["y"]) for i in ("h1", "h2", "h3")}) == 3
+
+
+async def test_tidy_strays_do_not_overlap_each_other(settings_auto):
+    fl = _tidy_flows()
+    fl += [{"id": "s1", "type": "debug", "z": "t", "x": 200, "y": 100, "wires": []},
+           {"id": "s2", "type": "debug", "z": "t", "x": 200, "y": 100, "wires": []}]
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert not _codes(c._flows, "node-overlap", ("s1", "s2"))
+    assert not _codes(c._flows, "stray-in-group", ("s1", "s2"))
+
+
+async def test_tidy_stray_avoids_node_below_group_stays_near(settings_auto):
+    fl = _tidy_flows()
+    fl.append({"id": "s", "type": "debug", "z": "t", "x": 200, "y": 100, "wires": []})
+    probe = _client([dict(n) for n in fl])
+    await layout.tidy_layout(probe, _Store(), settings_auto, flow="T", confirm=True)
+    spot = next(n for n in probe._flows if n["id"] == "s")  # default landing spot
+    fl.append({"id": "o", "type": "debug", "z": "t", "x": spot["x"], "y": spot["y"], "wires": []})
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = {n["id"]: n for n in c._flows}
+    assert not _codes(c._flows, "node-overlap", ("s", "o"))
+    assert got["s"]["y"] > got["G"]["y"] + got["G"]["h"]
+    assert 0 <= got["s"]["y"] - spot["y"] <= 3 * layout.ROW_H

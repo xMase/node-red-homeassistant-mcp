@@ -398,12 +398,23 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
         for f in geometry.lint(result, cid):
             if f["code"] == "stray-in-group":
                 gid, nid = sorted(f["ids"], key=lambda i: by_id[i]["type"] != "group")
+                if by_id[nid].get("g"):
+                    continue  # a member of another group: an overlap of groups, left to _repack_overlaps
                 g = by_id[gid]
                 bottoms[nid] = max(bottoms.get(nid, g["y"] + g["h"]), g["y"] + g["h"])
         for nid, bottom in bottoms.items():
             n = by_id[nid]
             n["y"] = _snap(bottom + MARGIN + geometry.node_size(n)[1] / 2)
             n["x"] = _snap(n["x"])
+        gr = geometry.GRID
+        for nid in sorted(bottoms, key=lambda i: (by_id[i]["y"], by_id[i]["x"], i)):
+            n = by_id[nid]
+            w, h = geometry.node_size(n)
+            taken = [r for o in result if o.get("z") == cid and o["id"] != nid
+                     and (r := geometry.node_rect(o)) is not None]
+            while any(geometry._overlap((n["x"] - w / 2 - gr, n["y"] - h / 2 - gr,
+                                         n["x"] + w / 2 + gr, n["y"] + h / 2 + gr), t) for t in taken):
+                n["y"] += gr
         result = geometry.refit(result, all_ids)
         result = _repack_overlaps(flows, result, cid)
         only_geometry(flows, result)
