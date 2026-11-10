@@ -39,6 +39,7 @@ EXPECTED_TOOLS = {
     "nr_validate_flow",
     "nr_layout_check",
     "nr_tidy_layout",
+    "nr_arrange_groups",
     "nr_safe_deploy",
     "nr_safe_deploy_many",
     "nr_add_wire",

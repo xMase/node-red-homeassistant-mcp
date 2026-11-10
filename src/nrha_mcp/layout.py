@@ -13,6 +13,7 @@ ROW_H = 80
 MARGIN = 40
 GUTTER = 40
 TARGET_RATIO = 1.6
+ORDERS = ("connected", "current", "name")
 
 
 async def layout_check(client: NRClient, flow: str | None = None) -> dict:
@@ -214,12 +215,43 @@ def _top_rects(flows: list[dict], container_id: str, parent: str | None = None) 
     return out
 
 
+def _connected_order(flows: list[dict], items: list[tuple]) -> list[tuple]:
+    """Greedy chain: start at the group with most wires, then the one most wired to those placed."""
+    by_id = {m["id"]: m for m in flows if "id" in m}
+    idx = {g["id"]: i for i, (g, _) in enumerate(items)}
+    owner: dict[str, int] = {}
+    for m in flows:
+        if m.get("type") != "group" and m.get("g"):
+            for gid in geometry._chain(by_id, m["g"]):
+                if gid in idx:
+                    owner[m["id"]] = idx[gid]
+    w: dict[tuple, int] = {}
+    for m in flows:
+        a = owner.get(m.get("id"))
+        for out in m.get("wires") or []:
+            for t in out or []:
+                b = owner.get(t)
+                if a is not None and b is not None and a != b:
+                    w[(a, b)] = w.get((a, b), 0) + 1
+                    w[(b, a)] = w.get((b, a), 0) + 1
+    n = len(items)
+    placed: list[int] = []
+    left = list(range(n))  # `current` order, so max() ties keep the first
+    while left:
+        key = (lambda i: sum(w.get((i, j), 0) for j in range(n))) if not placed else \
+              (lambda i: sum(w.get((i, j), 0) for j in placed))
+        best = max(left, key=key)
+        placed.append(best)
+        left.remove(best)
+    return [items[i] for i in placed]
+
+
 def pack_groups(flows: list[dict], container_id: str, order: str = "current",
                 columns: int | None = None, parent: str | None = None) -> list[dict]:
     """Deep copy with the container's top-level groups (or the child groups of `parent`)
     packed into columns near TARGET_RATIO."""
-    if order != "current":
-        raise NRError(f"unsupported order '{order}' (only 'current' for now)")
+    if order not in ORDERS:
+        raise NRError(f"unsupported order '{order}' (valid: {', '.join(ORDERS)})")
     if columns is not None and columns < 1:
         raise NRError("columns must be >= 1")
     out = copy.deepcopy(flows)
@@ -227,6 +259,10 @@ def pack_groups(flows: list[dict], container_id: str, order: str = "current",
     n = len(items)
     if n < 2:
         return out
+    if order == "name":
+        items.sort(key=lambda t: ((t[0].get("name") or "").lower(), t[0]["id"]))
+    elif order == "connected":
+        items = _connected_order(out, items)
     best = None
     for c in ([min(columns, n)] if columns else range(1, n + 1)):
         heights, widths, slots = [0] * c, [0] * c, []
@@ -333,3 +369,22 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
     res = await commit(client, store, settings, rebuild=rebuild,
                        summary=f"Tidy layout of '{flow}'", confirm=confirm)
     return {**res, "skipped_nested_parents": skipped}
+
+
+async def arrange_groups(client: NRClient, store, settings, *, flow: str, order: str = "connected",
+                         columns: int | None = None, confirm: bool = False) -> dict:
+    """Repack a tab's top-level groups; see the nr_arrange_groups tool."""
+    if order not in ORDERS:
+        raise NRError(f"unsupported order '{order}' (valid: {', '.join(ORDERS)})")
+    if columns is not None and columns < 1:
+        raise NRError("columns must be >= 1")
+    all_flows, _ = await client.get_flows()
+    cid = _resolve_container(all_flows, flow)["id"]
+
+    def rebuild(flows):
+        result = pack_groups(flows, cid, order=order, columns=columns)
+        only_geometry(flows, result)
+        return result
+
+    return await commit(client, store, settings, rebuild=rebuild,
+                        summary=f"Arrange groups of '{flow}' ({order})", confirm=confirm, gate=True)

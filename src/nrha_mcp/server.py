@@ -254,6 +254,12 @@ async def nr_tidy_layout(flow: str, group: str | None = None, confirm: bool = Fa
 
 
 @mcp.tool()
+async def nr_arrange_groups(flow: str, order: str = "connected", columns: int | None = None, confirm: bool = False) -> str:
+    """Repack a tab's top-level groups into columns near a 16:10 shape. order: connected (groups joined by wires end up adjacent), current (reading order), name. Ungrouped nodes never move. Changes only x/y/w/h. Confirm-gated, backup-first."""
+    return await _wrap(lambda: layout.arrange_groups(client, store, settings, flow=flow, order=order, columns=columns, confirm=confirm))
+
+
+@mcp.tool()
 async def nr_safe_deploy(node_id: str, fields: dict, confirm: bool = False, description: str | None = None) -> str:
     """Patch one node's fields. In propose mode previews unless confirm=true. Backup-first."""
     return await _wrap(lambda: edit.safe_deploy(client, store, settings, node_id=node_id, fields=fields, confirm=confirm, description=description))

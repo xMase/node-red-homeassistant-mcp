@@ -293,4 +293,82 @@ def test_pack_current_two_columns_and_ungrouped_origin():
     assert g0["x"] <= n0["x"] <= g0["x"] + g0["w"]  # descendant moved with its group
     assert len(layout.pack_groups(fl, "t", columns=1)) == len(fl)
     with pytest.raises(NRError):
-        layout.pack_groups(fl, "t", order="name")
+        layout.pack_groups(fl, "t", order="bogus")
+
+
+def _col_flows(n=6, wires=(), names=None):
+    fl = [{"id": "t", "type": "tab", "label": "T"}]
+    for i in range(n):
+        w = [[b] for a, b in wires if a == f"n{i}"]
+        fl += [{"id": f"G{i}", "type": "group", "z": "t", "name": (names or {}).get(i, f"g{i}"), "nodes": [f"n{i}"]},
+               {"id": f"n{i}", "type": "debug", "z": "t", "g": f"G{i}", "x": 100, "y": 100 + i * 200,
+                "wires": w}]
+        _gbox(fl, f"G{i}")
+    return fl
+
+
+def _ratio(fl):
+    b = [geometry.node_rect(n) for n in fl if n.get("type") == "group"]
+    return (max(r[2] for r in b) - min(r[0] for r in b)) / (max(r[3] for r in b) - min(r[1] for r in b))
+
+
+def test_pack_no_overlap_and_ratio():
+    fl = _col_flows()
+    out = layout.pack_groups(fl, "t")
+    assert not [f for f in geometry.lint(out, "t") if f["code"] == "group-overlap"]
+    assert len({n["x"] for n in out if n["type"] == "group"}) >= 2
+    assert abs(_ratio(out) - 1.6) < abs(_ratio(fl) - 1.6)
+
+
+def _order(out):
+    gs = [n for n in out if n["type"] == "group"]
+    return [g["id"] for g in sorted(gs, key=lambda g: (g["x"], g["y"]))]
+
+
+def test_pack_connected_adjacent():
+    fl = _col_flows(3, wires=[("n0", "n2")])
+    out = layout.pack_groups(fl, "t", order="connected", columns=1)
+    o = _order(out)
+    assert abs(o.index("G0") - o.index("G2")) == 1
+    cur = layout.pack_groups(fl, "t", order="current", columns=1)
+    assert abs(_order(cur).index("G0") - _order(cur).index("G2")) == 2
+
+
+def test_pack_name_order():
+    fl = _col_flows(3, names={0: "b", 1: "C", 2: "a"})
+    assert _order(layout.pack_groups(fl, "t", order="name", columns=1)) == ["G2", "G0", "G1"]
+
+
+def test_pack_moves_descendants():
+    fl = _col_flows(4)
+    out = layout.pack_groups(fl, "t", columns=2)
+    for i in range(4):
+        g = next(n for n in out if n["id"] == f"G{i}")
+        n = next(n for n in out if n["id"] == f"n{i}")
+        assert g["x"] <= n["x"] <= g["x"] + g["w"] and g["y"] <= n["y"] <= g["y"] + g["h"]
+
+
+def test_pack_respects_ungrouped_nodes():
+    fl = _col_flows(4) + [{"id": "u", "type": "debug", "z": "t", "x": 100, "y": 150, "wires": []}]
+    out = layout.pack_groups(fl, "t")
+    assert next(n for n in out if n["id"] == "u") == next(n for n in fl if n["id"] == "u")
+    ur = geometry.node_rect(next(n for n in out if n["id"] == "u"))
+    for g in (n for n in out if n["type"] == "group"):
+        assert not geometry._overlap(geometry.node_rect(g), ur)
+
+
+def test_pack_columns_param():
+    out = layout.pack_groups(_col_flows(), "t", columns=3)
+    assert len({n["x"] for n in out if n["type"] == "group"}) == 3
+    with pytest.raises(NRError):
+        layout.pack_groups(_col_flows(), "t", columns=0)
+
+
+async def test_arrange_only_geometry(settings_propose):
+    fl = _col_flows()
+    r = await layout.arrange_groups(_client(fl), _Store(), settings_propose, flow="T")
+    assert r["deployed"] is False and r["preview"]["changed"] and not r["preview"]["added"] and not r["preview"]["removed"]
+    with pytest.raises(NRError):
+        await layout.arrange_groups(_client(fl), _Store(), settings_propose, flow="T", order="bogus")
+    with pytest.raises(NRError):
+        await layout.arrange_groups(_client(fl), _Store(), settings_propose, flow="T", columns=0)
