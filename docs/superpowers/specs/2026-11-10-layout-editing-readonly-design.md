@@ -198,6 +198,12 @@ several `link in`); one `link in` per target node. Names: `→ <target name>` / 
 right of the source group's members / left of the target group's members; refit. Optional: the AI
 uses it when a cross-group wire is long and crosses other groups (guidance text, see below).
 
+**No dead-lock with the gate.** `nr_tidy_layout` and `nr_decouple_groups` grow group boxes. If their
+result has a new `group-overlap`, they repack the container's top-level groups (the `nr_arrange_groups`
+algorithm, `order="current"`) inside the same `rebuild`, so the gate never refuses them for an overlap
+they caused. `nr_tidy_layout` skips groups that contain a nested group (it tidies the children) and
+lists them in its result.
+
 **"Only geometry" guarantee.** The `rebuild` of `nr_tidy_layout` and `nr_arrange_groups` asserts that,
 for every node, only `x`, `y`, `w`, `h` differ from the input (no node added/removed); otherwise it
 raises `NRError` (a bug guard). `nr_decouple_groups` is a structural edit and has no such guard.
