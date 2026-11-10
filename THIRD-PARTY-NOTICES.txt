@@ -38,3 +38,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+-------------------------------------------------------------------------------
+Component: Node-RED
+Source:    https://github.com/node-red/node-red
+Copyright: Copyright OpenJS Foundation and other contributors
+License:   Apache License, Version 2.0
+           https://www.apache.org/licenses/LICENSE-2.0
+Notes:     The node and group geometry formulas in src/nrha_mcp/geometry.py are
+           ported from the Node-RED editor:
+           packages/node_modules/@node-red/editor-client/src/js/ui/view.js and
+           packages/node_modules/@node-red/editor-client/src/js/ui/group.js
+-------------------------------------------------------------------------------

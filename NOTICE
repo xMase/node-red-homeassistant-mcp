@@ -8,3 +8,7 @@ nr_safe_deploy_many, nr_add_wire, the `fields` parameter on nr_get_flow).
 
 The full nr-mcp MIT license and its original copyright notice are reproduced in
 THIRD-PARTY-NOTICES.txt, as required by the MIT License.
+
+The layout, group and structural-edit operations are inspired by ljmerza/nodered-mcp
+(MIT) by Leonardo Merza; no code is copied. Node geometry follows the Node-RED editor
+(Apache-2.0), see THIRD-PARTY-NOTICES.txt.

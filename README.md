@@ -69,19 +69,31 @@ than the author's are largely unexplored.
 
 ## Tools
 
-35 static MCP tools, plus the `esphome_*` tools generated from the Device Builder (their number
+39 static MCP tools, plus the `esphome_*` tools generated from the Device Builder (their number
 depends on its version), grouped. Authoring flows with HA nodes also needs ha-mcp, for entity ids
 (`ha_search`).
 
 | Group | Tools |
 |---|---|
-| **Inspect** (read-only) | `nr_get_flow_summary` (tabs + node counts), `nr_get_flow` (one tab; optional `fields` filter), `nr_export_flow` (one tab as an import-ready flat array), `nr_get_subflow` (definition, ports→internal nodes, instances), `nr_search_nodes`, `nr_get_function_code`, `nr_get_node_config` (+ up/downstream + group), `nr_get_flow_context`, `nr_get_global_context`, `nr_capture_debug` (live debug/status off the `/comms` WS), `nr_get_runtime_events` (deploy/runtime/system events), `nr_validate_flow` (structure check, no deploy), `nr_diagnostics` (read-only health snapshot) |
+| **Inspect** (read-only) | `nr_get_flow_summary` (tabs + node counts), `nr_get_flow` (one tab; optional `fields` filter), `nr_export_flow` (one tab as an import-ready flat array), `nr_get_subflow` (definition, ports→internal nodes, instances), `nr_search_nodes`, `nr_get_function_code`, `nr_get_node_config` (+ up/downstream + group), `nr_get_flow_context`, `nr_get_global_context`, `nr_capture_debug` (live debug/status off the `/comms` WS), `nr_get_runtime_events` (deploy/runtime/system events), `nr_validate_flow` (structure check, no deploy), `nr_layout_check` (overlaps, uncovered members, long cross-group wires), `nr_diagnostics` (read-only health snapshot) |
 | **Author & deploy** (confirm-gated, backup-first) | `nr_safe_deploy` (patch one node), `nr_safe_deploy_many` (atomic multi-node), `nr_add_wire` (idempotent), `nr_create_nodes`, `nr_delete_nodes` |
+| **Layout** (confirm-gated, backup-first) | `nr_tidy_layout` (arrange nodes inside groups by data flow), `nr_arrange_groups` (pack group boxes on the tab), `nr_decouple_groups` (reposition groups to shorten long cross-group wires) |
 | **Subflows** (confirm-gated, backup-first) | `nr_create_subflow` (assemble a definition from scratch), `nr_instantiate_subflow` (place an instance on a tab), `nr_add_subflow_port` / `nr_remove_subflow_port` (synced to the definition + every instance), `nr_delete_subflow` |
 | **Backups** | `nr_backup_flow`, `nr_list_backups`, `nr_restore_backup`, `nr_diff` (backup vs current, or backup vs backup) |
 | **Modules & testing** | `nr_get_installed_modules`, `nr_install_module`, `nr_inject` |
 | **Home Assistant** (Node-RED side) | `nr_list_ha_nodes`, `nr_get_ha_servers` |
 | **ESPHome** (Device Builder add-on via HA ingress; needs `HA_URL` + `HA_TOKEN`) | Static: `esphome_logs`, `esphome_list_backups`, `esphome_restore_backup`. All other `esphome_<tool>` tools are generated from the Device Builder (≥ 1.15) `/api/mcp` (e.g. `esphome_list_devices`, `esphome_get_config`, `esphome_update_config`, `esphome_validate_config`, `esphome_compile`, `esphome_install`, `esphome_get_job`, `esphome_cancel_job`) and follow upstream parameters. `secrets.yaml` is blocked unless `ESPHOME_ALLOW_SECRETS=true` |
+
+## Layout
+
+`nr_create_nodes` places nodes without `x`/`y` automatically (left to right, in free space) and sizes
+group boxes; do not compute group geometry by hand. Every write is checked: a change that creates a
+new group overlap, an uncovered group member or a validation error is refused, with `checks` and a
+`hint` in the result. To clean a tab, call `nr_layout_check`, then `nr_tidy_layout`, then
+`nr_arrange_groups`; use `nr_decouple_groups` only for long wires that cross other groups.
+
+Deploys use `Node-RED-Deployment-Type: nodes`: only modified nodes restart, a layout-only deploy
+restarts nothing, and a config-node change restarts its dependants.
 
 ## How the safety model works
 
@@ -252,5 +264,10 @@ uv pip install -e ".[dev]"
 MIT (see [`LICENSE`](LICENSE)). Based on [nr-mcp](https://github.com/Texan-NXTassist/nr-mcp) by
 NXTAssist.ai (incl. its open PR #3); see [`NOTICE`](NOTICE) and
 [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt) for attribution and the upstream MIT license.
+
+Layout, group and structural-edit operations are inspired by
+[ljmerza/nodered-mcp](https://github.com/ljmerza/nodered-mcp) (MIT; no code copied). Node geometry follows
+the [Node-RED](https://github.com/node-red/node-red) editor (Apache-2.0); see
+[`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt).
 
 Developed with AI assistance (Claude) under human review.

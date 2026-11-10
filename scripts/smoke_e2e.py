@@ -120,6 +120,47 @@ async def seed_flow_if_empty(nr_url: str) -> tuple[str, str]:
         return tab_id, inject_id
 
 
+async def seed_layout_flow(nr_url: str) -> dict:
+    """Seed a tab with a grouped inject -> function pair (function out of wire order) and a
+    tls-config the function depends on. Ids are unique per run, so re-runs are safe."""
+    sfx = uuid.uuid4().hex[:6]
+    ids = {k: f"{k}{sfx}" for k in ("tab", "grp", "inj", "fn", "tls")}
+    headers = {"Node-RED-API-Version": "v2", "Content-Type": "application/json"}
+    async with httpx.AsyncClient(timeout=10.0) as http:
+        r = await http.get(f"{nr_url}/flows", headers=headers)
+        r.raise_for_status()
+        data = r.json()
+        new_flows = data["flows"] + [
+            {"id": ids["tab"], "type": "tab", "label": f"smoke-layout-{sfx}"},
+            {"id": ids["tls"], "type": "tls-config", "name": "smoke-tls"},
+            {"id": ids["grp"], "type": "group", "z": ids["tab"], "name": "smoke-group",
+             "style": {"label": True}, "nodes": [ids["inj"], ids["fn"]],
+             "x": 40, "y": 40, "w": 440, "h": 420},
+            {"id": ids["inj"], "type": "inject", "z": ids["tab"], "g": ids["grp"], "name": "smoke-start",
+             "once": True, "onceDelay": 0.1, "repeat": "", "crontab": "", "topic": "",
+             "payload": "", "payloadType": "date", "x": 340, "y": 80, "wires": [[ids["fn"]]]},
+            {"id": ids["fn"], "type": "function", "z": ids["tab"], "g": ids["grp"], "name": "smoke-fn",
+             "func": "return msg;", "outputs": 1, "timeout": 0, "noerr": 0,
+             "initialize": "global.set('fn_starts', (global.get('fn_starts')||0)+1);",
+             "finalize": "", "libs": [], "cfg": ids["tls"],
+             "x": 100, "y": 400, "wires": [[]]},
+        ]
+        post_r = await http.post(
+            f"{nr_url}/flows",
+            json={"rev": data.get("rev", ""), "flows": new_flows},
+            headers={**headers, "Node-RED-Deployment-Type": "full"},
+        )
+        post_r.raise_for_status()
+    return ids
+
+
+async def flows_rev(nr_url: str) -> str:
+    async with httpx.AsyncClient(timeout=10.0) as http:
+        r = await http.get(f"{nr_url}/flows", headers={"Node-RED-API-Version": "v2"})
+        r.raise_for_status()
+        return r.json().get("rev", "")
+
+
 async def run_smoke():
     print(f"\n=== smoke_e2e.py — NR_URL={NR_URL} ===\n")
 
@@ -186,6 +227,51 @@ async def run_smoke():
             print(f"  OK: deployed=true")
             print(f"       backup: {backup_path}")
             print(f"       rev: {confirm_result.get('rev', '?')}")
+
+            # Step 5: layout engine + deploy type "nodes" (only modified nodes restart)
+            print("\nStep 5: layout engine")
+            ids = await seed_layout_flow(NR_URL)
+            await asyncio.sleep(1)
+
+            async def fn_starts() -> int:
+                res = _parse(await session.call_tool("nr_get_global_context", {"key": "fn_starts"}))
+                assert "error" not in res, f"fn_starts unreadable: {res}"
+                return res["value"]
+
+            s0 = await fn_starts()
+            assert s0 >= 1, f"initialize did not run after seeding: fn_starts={s0}"
+            print(f"  (a) seeded tab {ids['tab']}, fn_starts S0={s0}")
+
+            # (b) tidy moves the out-of-order function; layout-only deploy restarts nothing
+            tidy = _parse(await session.call_tool("nr_tidy_layout", {"flow": ids["tab"], "confirm": True}))
+            assert tidy.get("deployed") is True, f"tidy not deployed: {tidy}"
+            await asyncio.sleep(1)
+            assert await fn_starts() == s0, "layout-only deploy restarted a node"
+            print("  (b) OK: tidy deployed, no restart")
+
+            # (d) the rev in the tool result is the live rev
+            assert tidy.get("rev") == await flows_rev(NR_URL), "tool rev != GET /flows rev"
+            print("  (d) OK: rev matches GET /flows")
+
+            # (c) renaming the config node restarts its dependant exactly once
+            ren = _parse(await session.call_tool("nr_safe_deploy", {
+                "node_id": ids["tls"], "fields": {"name": "smoke-tls-renamed"}, "confirm": True}))
+            assert ren.get("deployed") is True, f"rename not deployed: {ren}"
+            await asyncio.sleep(1)
+            assert await fn_starts() == s0 + 1, "config-node change did not restart its dependant once"
+            print("  (c) OK: dependant restarted")
+
+            # (e) happy path: previews return no error/refused
+            chk = _parse(await session.call_tool("nr_layout_check", {"flow": ids["tab"]}))
+            assert "error" not in chk, f"layout_check: {chk}"
+            create = _parse(await session.call_tool("nr_create_nodes", {"nodes": [
+                {"id": f"dbg{ids['tab'][3:]}", "type": "debug", "z": ids["tab"], "name": "smoke-dbg", "wires": []}]}))
+            assert "error" not in create and "refused" not in create, f"create_nodes: {create}"
+            assert '"x"' in json.dumps(create.get("preview", create)), f"no x placed in preview: {create}"
+            for tool in ("nr_arrange_groups", "nr_decouple_groups"):
+                res = _parse(await session.call_tool(tool, {"flow": ids["tab"]}))
+                assert "error" not in res and "refused" not in res, f"{tool}: {res}"
+            print("  (e) OK: layout_check, create_nodes, arrange/decouple previews")
 
     print("\n=== ALL ASSERTIONS PASSED ===\n")
 
