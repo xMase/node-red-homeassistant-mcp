@@ -121,3 +121,135 @@ def test_place_new_skips_unplaceable_and_bad_obstacles():
     new = [{"id": "cfg", "type": "mqtt-broker", "z": ""}, {"id": "t2", "type": "tab"}]
     out = layout.place_new(flows, new)
     assert out == new
+
+
+# ---- tidy ----
+import pytest
+
+from nrha_mcp.client import NRError, NRNotFoundError
+
+
+class _Store:
+    def snapshot(self, flows, label):
+        return "/backups/x.json"
+
+
+def _gbox(flows, gid):
+    by_id = {n["id"]: n for n in flows}
+    b = geometry.member_box(by_id, by_id[gid])
+    g = by_id[gid]
+    g["x"], g["y"], g["w"], g["h"] = b[0], b[1], b[2] - b[0], b[3] - b[1]
+
+
+def _tidy_flows():
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["c", "b", "a"]},
+          {"id": "a", "type": "inject", "z": "t", "g": "G", "x": 300, "y": 100, "wires": [["b"]]},
+          {"id": "b", "type": "function", "z": "t", "g": "G", "name": "b", "x": 200, "y": 100, "wires": [["c"]]},
+          {"id": "c", "type": "debug", "z": "t", "g": "G", "x": 100, "y": 100, "wires": []}]
+    _gbox(fl, "G")
+    return fl
+
+
+def _client(fl):
+    return FakeNRClient(flows=fl)
+
+
+async def test_tidy_orders_members_by_wires(settings_propose):
+    fl = _tidy_flows()
+    r = await layout.tidy_layout(_client(fl), _Store(), settings_propose, flow="T")
+    assert r["deployed"] is False and r["skipped_nested_parents"] == []
+    ch = r["preview"]["changed"]
+    assert ch["a"]["x"]["after"] < ch["b"]["x"]["after"] < ch["c"]["x"]["after"]
+
+
+async def test_tidy_keeps_group_top_left(settings_auto):
+    fl = _tidy_flows()
+    c = _client(fl)
+    g0 = next(n for n in fl if n["id"] == "G")
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True
+    g1 = next(n for n in c._flows if n["id"] == "G")
+    assert abs(g1["x"] - g0["x"]) <= geometry.GRID and abs(g1["y"] - g0["y"]) <= geometry.GRID
+
+
+async def test_tidy_moves_stray_out(settings_auto):
+    fl = _tidy_flows()
+    fl.append({"id": "s", "type": "debug", "z": "t", "x": 200, "y": 100, "wires": []})
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = {n["id"]: n for n in c._flows}
+    assert not [f for f in geometry.lint(c._flows, "t") if f["code"] == "stray-in-group"]
+    assert got["s"]["y"] > got["G"]["y"] + got["G"]["h"]
+
+
+async def test_tidy_only_geometry_in_preview(settings_propose):
+    r = await layout.tidy_layout(_client(_tidy_flows()), _Store(), settings_propose, flow="T")
+    for fields in r["preview"]["changed"].values():
+        assert set(fields) <= {"x", "y", "w", "h"}
+
+
+async def test_tidy_growth_into_neighbour_repacks_not_refused(settings_auto):
+    fl = _tidy_flows()  # three nodes stacked in one row become three columns: wider
+    g0 = next(n for n in fl if n["id"] == "G")
+    fl += [{"id": "H", "type": "group", "z": "t", "name": "Neigh", "nodes": ["n"],
+            "x": g0["x"] + g0["w"] + 20, "y": g0["y"], "w": 160, "h": 80},
+           {"id": "n", "type": "debug", "z": "t", "g": "H", "x": g0["x"] + g0["w"] + 100,
+            "y": g0["y"] + 40, "wires": []}]
+    _gbox(fl, "H")
+    # make G's members start collapsed in one column so tidy spreads them wider
+    for n in fl:
+        if n["id"] in ("a", "b", "c"):
+            n["x"] = 100
+    _gbox(fl, "G")
+    c = _client(fl)
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True, r
+    assert not [f for f in geometry.lint(c._flows, "t") if f["code"] == "group-overlap"]
+
+
+async def test_tidy_cycle_terminates(settings_propose):
+    fl = _tidy_flows()
+    next(n for n in fl if n["id"] == "c")["wires"] = [["a"]]
+    r = await layout.tidy_layout(_client(fl), _Store(), settings_propose, flow="T")
+    assert "preview" in r
+
+
+def test_only_geometry_raises_on_name_change():
+    a = [{"id": "x", "name": "a", "x": 1}]
+    layout.only_geometry(a, [{"id": "x", "name": "a", "x": 2}])
+    with pytest.raises(NRError, match="non-geometry"):
+        layout.only_geometry(a, [{"id": "x", "name": "b", "x": 1}])
+
+
+async def test_tidy_skips_nested_parent(settings_propose):
+    fl = _tidy_flows()
+    fl.append({"id": "P", "type": "group", "z": "t", "name": "Parent", "nodes": ["G"]})
+    next(n for n in fl if n["id"] == "G")["g"] = "P"
+    _gbox(fl, "P")
+    r = await layout.tidy_layout(_client(fl), _Store(), settings_propose, flow="T")
+    assert r["skipped_nested_parents"] == ["P"]
+
+
+async def test_tidy_group_filter(settings_propose):
+    with pytest.raises(NRNotFoundError):
+        await layout.tidy_layout(_client(_tidy_flows()), _Store(), settings_propose, flow="T", group="zzz")
+    r = await layout.tidy_layout(_client(_tidy_flows()), _Store(), settings_propose, flow="T", group="grp")
+    assert "preview" in r
+
+
+def test_pack_current_two_columns_and_ungrouped_origin():
+    fl = [{"id": "t", "type": "tab", "label": "T"}]
+    for i in range(4):
+        fl += [{"id": f"G{i}", "type": "group", "z": "t", "name": f"g{i}", "nodes": [f"n{i}"]},
+               {"id": f"n{i}", "type": "debug", "z": "t", "g": f"G{i}", "x": 100, "y": 100 + i * 200, "wires": []}]
+        _gbox(fl, f"G{i}")
+    out = layout.pack_groups(fl, "t")
+    assert not [f for f in geometry.lint(out, "t") if f["code"] == "group-overlap"]
+    assert len({n["x"] for n in out if n["type"] == "group"}) >= 2
+    n0 = next(n for n in out if n["id"] == "n0")
+    g0 = next(n for n in out if n["id"] == "G0")
+    assert g0["x"] <= n0["x"] <= g0["x"] + g0["w"]  # descendant moved with its group
+    assert len(layout.pack_groups(fl, "t", columns=1)) == len(fl)
+    with pytest.raises(NRError):
+        layout.pack_groups(fl, "t", order="name")

@@ -248,6 +248,12 @@ async def nr_validate_flow(nodes: list[dict] | None = None) -> str:
 
 # ---- mutating (confirm-gated) ----
 @mcp.tool()
+async def nr_tidy_layout(flow: str, group: str | None = None, confirm: bool = False) -> str:
+    """Re-lay out nodes inside each group (or one group) left→right by wires, resize group boxes, move stray nodes out of foreign groups; repacks groups if that creates overlaps. Changes only x/y/w/h. Confirm-gated, backup-first."""
+    return await _wrap(lambda: layout.tidy_layout(client, store, settings, flow=flow, group=group, confirm=confirm))
+
+
+@mcp.tool()
 async def nr_safe_deploy(node_id: str, fields: dict, confirm: bool = False, description: str | None = None) -> str:
     """Patch one node's fields. In propose mode previews unless confirm=true. Backup-first."""
     return await _wrap(lambda: edit.safe_deploy(client, store, settings, node_id=node_id, fields=fields, confirm=confirm, description=description))

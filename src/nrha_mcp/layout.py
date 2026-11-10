@@ -4,7 +4,8 @@ import copy
 import math
 
 from . import geometry
-from .client import NRClient
+from .client import NRClient, NRError, NRNotFoundError
+from .deploy import commit
 from .flows import _resolve_container
 
 COL_W = 180
@@ -193,3 +194,136 @@ def place_new(flows: list[dict], new_nodes: list[dict]) -> list[dict]:
         n.pop("_rx", None)
         n.pop("_ry", None)
     return out
+
+
+def only_geometry(before: list[dict], after: list[dict]) -> None:
+    """Raise NRError unless `after` differs from `before` only in x/y/w/h of existing nodes."""
+    b = {n["id"]: n for n in before if "id" in n}
+    a = {n["id"]: n for n in after if "id" in n}
+    bad = [] if b.keys() == a.keys() and len(before) == len(after) else ["nodes added or removed"]
+    for i in b.keys() & a.keys():
+        keys = (b[i].keys() | a[i].keys()) - {"x", "y", "w", "h"}
+        bad += [f"{i}.{k}" for k in sorted(keys) if b[i].get(k) != a[i].get(k)]
+    if bad:
+        raise NRError(f"internal: layout change touched non-geometry fields: {bad}")
+
+
+def _top_rects(flows: list[dict], container_id: str) -> list[tuple[dict, tuple]]:
+    by_id = {n["id"]: n for n in flows if "id" in n}
+    out = []
+    for n in flows:
+        if n.get("type") == "group" and n.get("z") == container_id and not n.get("g"):
+            r = geometry.node_rect(n) or geometry.member_box(by_id, n)
+            if r:
+                out.append((n, r))
+    return out
+
+
+def pack_groups(flows: list[dict], container_id: str, order: str = "current",
+                columns: int | None = None) -> list[dict]:
+    """Deep copy with the container's top-level groups packed into columns near TARGET_RATIO."""
+    if order != "current":
+        raise NRError(f"unsupported order '{order}' (only 'current' for now)")
+    if columns is not None and columns < 1:
+        raise NRError("columns must be >= 1")
+    out = copy.deepcopy(flows)
+    items = sorted(_top_rects(out, container_id), key=lambda t: (t[1][1], t[1][0], t[0]["id"]))
+    n = len(items)
+    if n < 2:
+        return out
+    best = None
+    for c in ([min(columns, n)] if columns else range(1, n + 1)):
+        heights, widths, slots = [0] * c, [0] * c, []
+        for _, r in items:
+            k = heights.index(min(heights))  # shortest column, leftmost on ties
+            slots.append((k, heights[k]))
+            heights[k] += r[3] - r[1] + GUTTER
+            widths[k] = max(widths[k], r[2] - r[0])
+        w = sum(widths) + GUTTER * (c - 1)
+        h = max(heights) - GUTTER
+        key = (abs(w / h - TARGET_RATIO), c)
+        if best is None or key < best[0]:
+            best = (key, slots, widths, w, h)
+    _, slots, widths, bw, bh = best
+    ox = min(r[0] for _, r in items)
+    oy = min(r[1] for _, r in items)
+    block = (ox - MARGIN, oy - MARGIN, ox + bw + MARGIN, oy + bh + MARGIN)
+    hit = [r for m in out if m.get("z") == container_id and m.get("type") != "group" and not m.get("g")
+           and (r := geometry.node_rect(m)) and _hit(block, r)]
+    if hit:
+        oy = max(r[3] for r in hit) + MARGIN
+    by_id = {m["id"]: m for m in out if "id" in m}
+    for (g, r), (k, y) in zip(items, slots):
+        dx = _snap(ox + sum(widths[:k]) + GUTTER * k - r[0])
+        dy = _snap(oy + y - r[1])
+        for m in out:
+            if m is g or (m.get("g") and g["id"] in geometry._chain(by_id, m["g"])):
+                if geometry._num(m.get("x")) and geometry._num(m.get("y")):
+                    m["x"] += dx
+                    m["y"] += dy
+    return out
+
+
+def _tidy_group(by_id: dict, g: dict) -> None:
+    members = sorted((by_id[i] for i in g.get("nodes") or []
+                      if i in by_id and by_id[i].get("type") != "group" and _has_xy(by_id[i])),
+                     key=lambda m: (m["y"], m["id"]))
+    if not members:
+        return
+    old = geometry.member_box(by_id, g)
+    cols = columns(members)
+    rows: dict[int, int] = {}
+    for m in members:
+        c = cols[m["id"]]
+        m["x"], m["y"] = c * COL_W, rows.get(c, 0) * ROW_H
+        rows[c] = rows.get(c, 0) + 1
+    new = geometry.member_box(by_id, g)
+    tx, ty = (g["x"], g["y"]) if geometry._num(g.get("x")) and geometry._num(g.get("y")) else old[:2]
+    for m in members:
+        m["x"], m["y"] = _snap(m["x"] + tx - new[0]), _snap(m["y"] + ty - new[1])
+
+
+async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: str | None = None,
+                      confirm: bool = False) -> dict:
+    """Re-lay out members of each group by wires; see the nr_tidy_layout tool."""
+    all_flows, _ = await client.get_flows()
+    cid = _resolve_container(all_flows, flow)["id"]
+    groups = [g for g in all_flows if g.get("type") == "group" and g.get("z") == cid]
+    if group is not None:
+        hits = [g for g in groups if g["id"] == group] or \
+               [g for g in groups if group.lower() in (g.get("name") or "").lower()]
+        if len(hits) != 1:
+            raise NRNotFoundError(f"Group '{group}' not found or ambiguous in '{flow}'")
+        groups = hits
+    scope = {g["id"] for g in groups}
+    skipped: list[str] = []
+
+    def rebuild(flows):
+        result = copy.deepcopy(flows)
+        by_id = {n["id"]: n for n in result if "id" in n}
+        parents = {n["g"] for n in result if n.get("type") == "group" and n.get("g")}
+        skipped[:] = sorted(scope & parents)
+        for gid in sorted(scope - parents):
+            _tidy_group(by_id, by_id[gid])
+        all_ids = {n["id"] for n in result if n.get("type") == "group" and n.get("z") == cid}
+        result = geometry.refit(result, all_ids)
+        by_id = {n["id"]: n for n in result if "id" in n}
+        bottoms: dict[str, float] = {}
+        for f in geometry.lint(result, cid):
+            if f["code"] == "stray-in-group":
+                gid, nid = sorted(f["ids"], key=lambda i: by_id[i]["type"] != "group")
+                g = by_id[gid]
+                bottoms[nid] = max(bottoms.get(nid, g["y"] + g["h"]), g["y"] + g["h"])
+        for nid, bottom in bottoms.items():
+            n = by_id[nid]
+            n["y"] = _snap(bottom + MARGIN + geometry.node_size(n)[1] / 2)
+            n["x"] = _snap(n["x"])
+        result = geometry.refit(result, all_ids)
+        if any(f["code"] == "group-overlap" for f in geometry.new_findings(flows, result)):
+            result = pack_groups(result, cid, order="current")
+        only_geometry(flows, result)
+        return result
+
+    res = await commit(client, store, settings, rebuild=rebuild,
+                       summary=f"Tidy layout of '{flow}'", confirm=confirm)
+    return {**res, "skipped_nested_parents": skipped}
