@@ -236,7 +236,10 @@ async def run_smoke():
             async def fn_starts() -> int:
                 res = _parse(await session.call_tool("nr_get_global_context", {"key": "fn_starts"}))
                 assert "error" not in res, f"fn_starts unreadable: {res}"
-                return res["value"]
+                try:
+                    return int(res["value"])  # Node-RED returns numbers as strings
+                except (TypeError, ValueError):
+                    raise AssertionError(f"fn_starts is not numeric: {res}")
 
             s0 = await fn_starts()
             assert s0 >= 1, f"initialize did not run after seeding: fn_starts={s0}"
