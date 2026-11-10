@@ -561,6 +561,32 @@ async def test_tidy_parent_group_tidies_children(settings_propose):
     assert "x" in r["preview"]["changed"]["a"]
 
 
+async def test_decouple_link_outs_at_same_y_do_not_stack(settings_auto):
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "A", "type": "group", "z": "t", "name": "Src", "nodes": ["S1", "S2", "S3"]},
+          {"id": "B", "type": "group", "z": "t", "name": "Dst", "nodes": ["T1", "T2", "T3"]}]
+    for i in (1, 2, 3):
+        fl.append({"id": f"S{i}", "type": "inject", "z": "t", "g": "A", "x": 100 + 200 * (i - 1),
+                   "y": 100, "wires": [[f"T{i}"]]})
+        fl.append({"id": f"T{i}", "type": "debug", "z": "t", "g": "B", "x": 100, "y": 400 + 80 * i, "wires": []})
+    _gbox(fl, "A")
+    _gbox(fl, "B")
+    c, r = await _decouple(fl, settings_auto)
+    assert r["deployed"] is True, r
+    outs = [n for n in c._flows if n["type"] == "link out"]
+    assert len({(n["x"], n["y"]) for n in outs}) == 3
+    assert not [f for f in geometry.new_findings(fl, c._flows) if f["code"] == "node-overlap"]
+    assert all(abs(n["y"] - 100) <= 3 * layout.ROW_H for n in outs)
+
+
+async def test_decouple_link_out_avoids_ungrouped_node(settings_auto):
+    fl = _dec_flows()
+    fl.append({"id": "U", "type": "debug", "z": "t", "x": 100 + layout.COL_W, "y": 100, "wires": []})
+    c, r = await _decouple(fl, settings_auto)
+    assert r["deployed"] is True, r
+    assert not [f for f in geometry.new_findings(fl, c._flows) if f["code"] == "node-overlap"]
+
+
 # ---- canvas-safe writes: no rect may start left of / above the canvas origin ----
 def _all_rects(flows, cid):
     return [r for n in flows if n.get("z") == cid and n.get("type") not in ("tab", "subflow")

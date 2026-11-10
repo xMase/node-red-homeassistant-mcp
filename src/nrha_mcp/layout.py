@@ -372,6 +372,15 @@ def _repack_overlaps(before: list[dict], result: list[dict], cid: str) -> list[d
     return result
 
 
+def _settle_below(n: dict, taken: list[tuple]) -> None:
+    """Move `n` down in GRID steps until its rect, padded by one GRID, overlaps nothing in `taken`."""
+    gr = geometry.GRID
+    w, h = geometry.node_size(n)
+    while any(geometry._overlap((n["x"] - w / 2 - gr, n["y"] - h / 2 - gr,
+                                 n["x"] + w / 2 + gr, n["y"] + h / 2 + gr), t) for t in taken):
+        n["y"] += gr
+
+
 async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: str | None = None,
                       confirm: bool = False) -> dict:
     """Re-lay out members of each group by wires; see the nr_tidy_layout tool."""
@@ -408,15 +417,10 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
             n = by_id[nid]
             n["y"] = _snap(bottom + MARGIN + geometry.node_size(n)[1] / 2)
             n["x"] = _snap(n["x"])
-        gr = geometry.GRID
         for nid in sorted(bottoms, key=lambda i: (by_id[i]["y"], by_id[i]["x"], i)):
             n = by_id[nid]
-            w, h = geometry.node_size(n)
-            taken = [r for o in result if o.get("z") == cid and o["id"] != nid
-                     and (r := geometry.node_rect(o)) is not None]
-            while any(geometry._overlap((n["x"] - w / 2 - gr, n["y"] - h / 2 - gr,
-                                         n["x"] + w / 2 + gr, n["y"] + h / 2 + gr), t) for t in taken):
-                n["y"] += gr
+            _settle_below(n, [r for o in result if o.get("z") == cid and o["id"] != nid
+                              and (r := geometry.node_rect(o)) is not None])
         result = geometry.refit(result, all_ids)
         result = _repack_overlaps(flows, result, cid)
         only_geometry(flows, result)
@@ -523,6 +527,12 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
     for li in ins.values():
         li["name"] = ", ".join(li.pop("_src")) + " →"
     new += ins.values()
+    taken = [r for o in result if o.get("z") == cid and o.get("type") != "group"
+             and (r := geometry.node_rect(o)) is not None]
+    for n in new:  # creation order; each settled node becomes an obstacle for the next
+        if "x" in n and "y" in n:
+            _settle_below(n, taken)
+            taken.append(geometry.node_rect(n))
     for n in new:
         by_id[n["g"]].setdefault("nodes", []).append(n["id"])
     result += new

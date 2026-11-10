@@ -26,3 +26,12 @@ async def test_real_shapes_gain_no_findings(tool, tab, settings_auto, tmp_path):
     res = await tool(c, BackupStore(str(tmp_path)), settings_auto, flow=tab, confirm=True)
     assert res["deployed"] is True, res
     assert geometry.new_findings(FLOWS, c._flows) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tab", ["Shape B", "Shape C"])
+async def test_real_shapes_decouple_gains_no_findings(tab, settings_auto, tmp_path):
+    c = FakeNRClient(flows=FLOWS)
+    res = await layout.decouple_groups(c, BackupStore(str(tmp_path)), settings_auto, flow=tab, confirm=True)
+    assert res["deployed"] is True, res
+    assert geometry.new_findings(FLOWS, c._flows) == []
