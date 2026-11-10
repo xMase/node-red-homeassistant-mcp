@@ -553,3 +553,64 @@ def test_pack_groups_stays_on_canvas():
                {"id": f"n{i}", "type": "debug", "z": "t", "g": f"G{i}", "x": x, "y": 100 + i * 200, "wires": []}]
     out = layout.pack_groups(fl, "t")
     assert all(r[0] >= 0 and r[1] >= 0 for r in _all_rects(out, "t"))
+
+
+def _tidied(fl):
+    return [n for n in fl if n.get("z") == "t"]
+
+
+async def _tidy_result(settings, fl):
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings, flow="T", confirm=True)
+    return c._flows
+
+
+def _overlaps(flows):
+    return [f for f in geometry.lint(flows, "t") if f["code"] == "node-overlap"]
+
+
+async def test_tidy_wide_nodes_do_not_overlap(settings_auto):
+    long = lambda ch: ch * 40
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["a", "b", "c"]},
+          {"id": "a", "type": "function", "z": "t", "g": "G", "name": long("a"), "x": 100, "y": 100, "wires": [["b"]]},
+          {"id": "b", "type": "function", "z": "t", "g": "G", "name": long("b"), "x": 110, "y": 100, "wires": [["c"]]},
+          {"id": "c", "type": "function", "z": "t", "g": "G", "name": long("c"), "x": 120, "y": 100, "wires": []}]
+    assert geometry.node_size(fl[2])[0] >= 250
+    _gbox(fl, "G")
+    out = await _tidy_result(settings_auto, fl)
+    by = {n["id"]: n for n in out}
+    assert by["a"]["x"] < by["b"]["x"] < by["c"]["x"]
+    assert _overlaps(out) == []
+
+
+async def test_tidy_tall_nodes_do_not_overlap(settings_auto):
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["s", "x1", "x2"]},
+          {"id": "s", "type": "inject", "z": "t", "g": "G", "x": 100, "y": 100, "wires": [["x1", "x2"]]},
+          {"id": "x1", "type": "switch", "z": "t", "g": "G", "outputs": 6, "x": 300, "y": 100,
+           "wires": [[], [], [], [], [], []]},
+          {"id": "x2", "type": "switch", "z": "t", "g": "G", "outputs": 6, "x": 300, "y": 110,
+           "wires": [[], [], [], [], [], []]}]
+    _gbox(fl, "G")
+    out = await _tidy_result(settings_auto, fl)
+    assert _overlaps(out) == []
+
+
+async def test_tidy_mixed_width_gap_is_standard(settings_auto):
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["a", "b"]},
+          {"id": "a", "type": "function", "z": "t", "g": "G", "name": "w" * 40, "x": 100, "y": 100, "wires": [["b"]]},
+          {"id": "b", "type": "inject", "z": "t", "g": "G", "x": 400, "y": 100, "wires": []}]
+    _gbox(fl, "G")
+    out = await _tidy_result(settings_auto, fl)
+    ra, rb = (geometry.node_rect(next(n for n in out if n["id"] == i)) for i in "ab")
+    gap = layout.COL_W - geometry.NODE_W
+    assert gap <= rb[0] - ra[2] < gap + geometry.GRID  # grid rounding adds less than one cell
+
+
+def test_place_new_long_names_do_not_overlap():
+    new = [{"id": i, "type": "function", "z": "tA", "name": i * 40, "wires": [[n]] if n else [[]]}
+           for i, n in (("a", "b"), ("b", "c"), ("c", None))]
+    out = layout.place_new([{"id": "tA", "type": "tab"}], new)
+    assert [f for f in geometry.lint(out, "tA") if f["code"] == "node-overlap"] == []

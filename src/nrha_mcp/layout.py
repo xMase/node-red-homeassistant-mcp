@@ -93,6 +93,31 @@ def _snap(v: float) -> int:
     return int(round(v / geometry.GRID) * geometry.GRID)
 
 
+def _relative_positions(nodes: list[dict]) -> dict[str, tuple[int, int]]:
+    """Node centres by wire depth, spaced by real node size. Steps are whole grid cells, so a
+    later snap shifts every node of a column or row alike and never closes a gap."""
+    cols = columns(nodes)
+    size = {n["id"]: geometry.node_size(n) for n in nodes}
+    step = lambda d: geometry.GRID * math.ceil(d / geometry.GRID)
+    width: dict[int, int] = {}
+    for n in nodes:
+        c = cols[n["id"]]
+        width[c] = max(width.get(c, 0), size[n["id"]][0])
+    cx: dict[int, int] = {}
+    prev = None
+    for c in sorted(width):
+        cx[c] = 0 if prev is None else cx[prev] + step(width[prev] / 2 + COL_W - geometry.NODE_W + width[c] / 2)
+        prev = c
+    bottom: dict[int, tuple[int, int]] = {}  # column -> (last centre y, its height)
+    out = {}
+    for n in nodes:
+        c, h = cols[n["id"]], size[n["id"]][1]
+        y = 0 if c not in bottom else bottom[c][0] + step(bottom[c][1] / 2 + ROW_H - geometry.NODE_H + h / 2)
+        bottom[c] = (y, h)
+        out[n["id"]] = (cx[c], y)
+    return out
+
+
 def _block_box(nodes: list[dict], grouped: bool) -> tuple:
     """Box of a block as the editor draws it: a group box when grouped, else the node rects."""
     if grouped:
@@ -103,12 +128,9 @@ def _block_box(nodes: list[dict], grouped: bool) -> tuple:
 
 
 def _free_block(block: list[dict], grouped: bool, obstacles: list[tuple]) -> None:
-    cols = columns(block)
-    rows: dict[int, int] = {}
+    rel_pos = _relative_positions(block)
     for n in block:
-        c = cols[n["id"]]
-        n["_rx"], n["_ry"] = c * COL_W, rows.get(c, 0) * ROW_H
-        rows[c] = rows.get(c, 0) + 1
+        n["_rx"], n["_ry"] = rel_pos[n["id"]]
     rel = _block_box([{**n, "x": n["_rx"], "y": n["_ry"]} for n in block], grouped)
     w, h = rel[2] - rel[0], rel[3] - rel[1]
     if obstacles:
@@ -312,12 +334,9 @@ def _tidy_group(by_id: dict, g: dict) -> None:
     if not members:
         return
     old = geometry.member_box(by_id, g)
-    cols = columns(members)
-    rows: dict[int, int] = {}
+    rel = _relative_positions(members)
     for m in members:
-        c = cols[m["id"]]
-        m["x"], m["y"] = c * COL_W, rows.get(c, 0) * ROW_H
-        rows[c] = rows.get(c, 0) + 1
+        m["x"], m["y"] = rel[m["id"]]
     new = geometry.member_box(by_id, g)
     tx, ty = (g["x"], g["y"]) if geometry._num(g.get("x")) and geometry._num(g.get("y")) else old[:2]
     for m in members:
