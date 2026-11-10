@@ -16,6 +16,26 @@ def _finding(code, node_id, message, focus_ids):
     return f
 
 
+def _check_links(flows, ids, errors, warnings, focus_ids):
+    by_id = {n["id"]: n for n in flows if n.get("id")}
+    for n in flows:
+        ntype, nid = n.get("type"), n.get("id")
+        if ntype not in ("link out", "link in", "link call") or not nid:
+            continue
+        if ntype == "link out" and n.get("mode") == "return":
+            continue  # return-mode link out has no static targets
+        for target in n.get("links", []) or []:
+            if target not in ids:
+                errors.append(_finding("link_ref_missing", nid,
+                                       f"Node '{nid}' links to missing node '{target}'", focus_ids))
+            elif ntype != "link call":
+                t = by_id[target]
+                if t.get("type") in ("link out", "link in") and nid not in (t.get("links") or []):
+                    warnings.append(_finding("link_one_way", target,
+                                             f"Node '{nid}' links to '{target}' but '{target}' does not link back",
+                                             focus_ids))
+
+
 def validate_flows(flows, *, focus_ids=None, registered_types=None):
     errors = []
     warnings = []
@@ -69,6 +89,8 @@ def validate_flows(flows, *, focus_ids=None, registered_types=None):
         if isinstance(server, str) and server and server not in ids:
             warnings.append(_finding("server_ref_missing", nid,
                                      f"Node '{nid}' references missing server config '{server}'", focus_ids))
+
+    _check_links(flows, ids, errors, warnings, focus_ids)
 
     return {"valid": not errors, "errors": errors, "warnings": warnings, "checked": len(flows)}
 

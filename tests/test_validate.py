@@ -119,3 +119,30 @@ def test_malformed_flat_wires_no_false_positive():
     flows = [_tab(), {"id": "n1", "type": "function", "z": "t1", "wires": ["n9"]}]
     res = validate_flows(flows)
     assert not any(e["code"] == "wire_to_missing" for e in res["errors"])
+
+
+def _link(id, type, links, **kw):
+    return {"id": id, "type": type, "z": "t1", "links": links, **kw}
+
+
+def test_link_ref_missing():
+    res = validate_flows([_tab(), _link("o1", "link out", ["ghost"])])
+    assert any(e["code"] == "link_ref_missing" and e["node_id"] == "o1" for e in res["errors"])
+
+
+def test_link_one_way():
+    res = validate_flows([_tab(), _link("a", "link out", ["b"]), _link("b", "link in", [])])
+    assert any(w["code"] == "link_one_way" and w["node_id"] == "b" for w in res["warnings"])
+    assert res["valid"] is True
+
+
+def test_link_pair_ok():
+    res = validate_flows([_tab(), _link("a", "link out", ["b"]), _link("b", "link in", ["a"])])
+    assert not [f for f in res["errors"] + res["warnings"] if f["code"].startswith("link_")]
+
+
+def test_link_call_and_return_not_checked_for_reciprocity():
+    flows = [_tab(), _link("c", "link call", ["b"]), _link("b", "link in", []),
+             _link("r", "link out", ["ghost"], mode="return")]
+    res = validate_flows(flows)
+    assert not [f for f in res["errors"] + res["warnings"] if f["code"].startswith("link_")]
