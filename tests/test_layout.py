@@ -370,6 +370,32 @@ def test_pack_connected_adjacent():
     assert abs(_order(cur).index("G0") - _order(cur).index("G2")) == 2
 
 
+def test_pack_connected_counts_nested_descendant_wires():
+    fl = _col_flows(3, wires=[("n0", "n2")])
+    for n in fl:
+        if n["id"] == "G0":
+            n["nodes"] = ["C0"]
+        if n["id"] == "n0":
+            n["g"] = "C0"  # the wired node sits in a child group of G0
+    fl.append({"id": "C0", "type": "group", "z": "t", "g": "G0", "nodes": ["n0"]})
+    _gbox(fl, "C0")
+    _gbox(fl, "G0")
+
+    def top_down(out):
+        return [g["id"] for g in sorted((n for n in out if n["type"] == "group" and not n.get("g")),
+                                        key=lambda g: g["y"])]
+
+    assert top_down(layout.pack_groups(fl, "t", order="connected", columns=1)) == ["G0", "G2", "G1"]
+    assert top_down(layout.pack_groups(fl, "t", order="current", columns=1)) == ["G0", "G1", "G2"]
+
+
+def test_pack_fewer_than_two_groups_is_no_change():
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "u", "type": "debug", "z": "t", "x": 100, "y": 100, "wires": []}]
+    assert layout.pack_groups(fl, "t") == fl  # no groups: no crash, nothing moves
+    assert layout.pack_groups(_col_flows(1), "t") == _col_flows(1)
+
+
 def test_pack_name_order():
     fl = _col_flows(3, names={0: "b", 1: "C", 2: "a"})
     assert _order(layout.pack_groups(fl, "t", order="name", columns=1)) == ["G2", "G0", "G1"]
