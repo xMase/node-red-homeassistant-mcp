@@ -908,3 +908,34 @@ async def test_tidy_stray_avoids_node_below_group_stays_near(settings_auto):
     assert not _codes(c._flows, "node-overlap", ("s", "o"))
     assert got["s"]["y"] > got["G"]["y"] + got["G"]["h"]
     assert 0 <= got["s"]["y"] - spot["y"] <= 3 * layout.ROW_H
+
+
+# ---- tidy: comments out of the columns, never widen a group ----
+def _extent(by_id, ids):
+    rs = [geometry.node_rect(by_id[i]) for i in ids]
+    return min(r[0] for r in rs), max(r[2] for r in rs)
+
+
+def _wide_comment_flows():
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["k", "a", "b", "c"]},
+          {"id": "k", "type": "comment", "z": "t", "g": "G", "name": "x" * 280, "x": 400, "y": 60, "wires": []},
+          {"id": "a", "type": "inject", "z": "t", "g": "G", "x": 100, "y": 200, "wires": [["b"]]},
+          {"id": "b", "type": "function", "z": "t", "g": "G", "name": "b", "x": 300, "y": 200, "wires": [["c"]]},
+          {"id": "c", "type": "debug", "z": "t", "g": "G", "x": 500, "y": 200, "wires": []}]
+    _gbox(fl, "G")
+    return fl
+
+
+async def test_tidy_comment_stacks_above_block_without_widening(settings_auto):
+    c = _client(_wide_comment_flows())
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    by_id = {n["id"]: n for n in c._flows}
+    kw = geometry.node_size(by_id["k"])[0]
+    assert kw > 1000
+    chain_l, chain_r = _extent(by_id, ["a", "b", "c"])
+    assert all(by_id["k"]["y"] < by_id[i]["y"] for i in "abc")
+    assert abs(geometry.node_rect(by_id["k"])[0] - chain_l) <= geometry.GRID
+    lo, hi = _extent(by_id, ["k", "a", "b", "c"])
+    assert hi - lo == max(kw, chain_r - chain_l)
+

@@ -89,6 +89,9 @@ def columns(nodes: list[dict]) -> dict[str, int]:
     return depth
 
 
+COMMENT_GAP = 20  # px between stacked comments, and between the stack and the block
+
+
 def _snap(v: float) -> int:
     return int(round(v / geometry.GRID) * geometry.GRID)
 
@@ -329,7 +332,19 @@ def _tidy_group(by_id: dict, g: dict) -> None:
     if not members:
         return
     old = geometry.member_box(by_id, g)
-    rel = _relative_positions(members)
+    comments = [m for m in members if m.get("type") == "comment"]
+    wired = [m for m in members if m.get("type") != "comment"]
+    # a long comment would widen column 0: stack comments above the wired block instead
+    rel = _relative_positions(wired or members)
+    if wired and comments:
+        left = min(rel[m["id"]][0] - geometry.node_size(m)[0] / 2 for m in wired)
+        edge = min(rel[m["id"]][1] - geometry.node_size(m)[1] / 2 for m in wired)
+        for m in reversed(comments):
+            w, h = geometry.node_size(m)
+            cy = geometry.GRID * math.floor((edge - COMMENT_GAP - h / 2) / geometry.GRID)
+            rel[m["id"]] = (_snap(left + w / 2), cy)
+            edge = cy - h / 2
+        members = comments + wired
     for m in members:
         m["x"], m["y"] = rel[m["id"]]
     new = geometry.member_box(by_id, g)
