@@ -93,6 +93,8 @@ async def commit(client, store, settings, *, rebuild, summary, confirm=False, ga
 
     rebuild(flows) -> proposed_flows : pure, must NOT mutate `flows`.
     gate=True also refits stale group boxes and refuses new layout/validation errors.
+    A backup is snapshotted before every POST attempt and kept even when that attempt fails
+    or the post-409 retry is refused, so a backup does not imply a deploy.
     Returns a dict describing either the preview (no write) or the deploy result.
     """
     flows, rev = await client.get_flows()
