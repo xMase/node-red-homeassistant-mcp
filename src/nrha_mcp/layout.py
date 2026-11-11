@@ -417,10 +417,11 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
             n = by_id[nid]
             n["y"] = _snap(bottom + MARGIN + geometry.node_size(n)[1] / 2)
             n["x"] = _snap(n["x"])
+        taken = [r for o in result if o.get("z") == cid and o.get("id") not in bottoms
+                 and (r := geometry.node_rect(o)) is not None]
         for nid in sorted(bottoms, key=lambda i: (by_id[i]["y"], by_id[i]["x"], i)):
-            n = by_id[nid]
-            _settle_below(n, [r for o in result if o.get("z") == cid and o["id"] != nid
-                              and (r := geometry.node_rect(o)) is not None])
+            _settle_below(by_id[nid], taken)  # each settled stray becomes an obstacle for the next
+            taken.append(geometry.node_rect(by_id[nid]))
         result = geometry.refit(result, all_ids)
         result = _repack_overlaps(flows, result, cid)
         only_geometry(flows, result)

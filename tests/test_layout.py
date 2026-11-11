@@ -765,6 +765,18 @@ async def test_tidy_strays_do_not_overlap_each_other(settings_auto):
     assert not _codes(c._flows, "stray-in-group", ("s1", "s2"))
 
 
+async def test_tidy_strays_settle_against_settled_strays_only(settings_auto):
+    fl = _tidy_flows()
+    fl += [{"id": f"s{i}", "type": "debug", "z": "t", "x": 100 + 100 * i, "y": 100, "wires": []}
+           for i in (1, 2, 3)]
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = {n["id"]: n for n in c._flows}
+    assert not _codes(c._flows, "node-overlap", ("s1", "s2", "s3"))
+    assert not _codes(c._flows, "stray-in-group", ("s1", "s2", "s3"))
+    assert got["s1"]["y"] == got["s3"]["y"] < got["s2"]["y"]  # two rows, not three
+
+
 async def test_tidy_stray_avoids_node_below_group_stays_near(settings_auto):
     fl = _tidy_flows()
     fl.append({"id": "s", "type": "debug", "z": "t", "x": 200, "y": 100, "wires": []})
