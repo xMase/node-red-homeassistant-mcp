@@ -211,6 +211,19 @@ async def test_create_nodes_new_group_gets_box(fake_client, settings_auto, tmp_p
         assert g["x"] < posted[m]["x"] < g["x"] + g["w"] and g["y"] < posted[m]["y"] < g["y"] + g["h"]
 
 
+async def test_create_nodes_joins_existing_group(settings_auto, tmp_path):
+    from nrha_mcp import geometry
+    seed = [{"id": "t", "type": "tab", "label": "T"},
+            {"id": "G", "type": "group", "z": "t", "nodes": ["a"]},
+            {"id": "a", "type": "function", "z": "t", "g": "G", "x": 100, "y": 100, "wires": []}]
+    client = FakeNRClient(geometry.refit(seed, {"G"}))
+    await edit.create_nodes(client, BackupStore(str(tmp_path)), settings_auto,
+                            nodes=[{"id": "n", "type": "function", "z": "t", "g": "G"}], confirm=True)
+    posted = {n["id"]: n for n in client.post_calls[-1][0]}
+    assert posted["G"]["nodes"] == ["a", "n"]
+    assert geometry._inside(geometry.node_rect(posted["n"]), geometry.node_rect(posted["G"]))
+
+
 async def test_create_nodes_config_node_not_placed(fake_client, settings_auto, tmp_path):
     store = BackupStore(str(tmp_path))
     await edit.create_nodes(fake_client, store, settings_auto,

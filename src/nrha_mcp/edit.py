@@ -101,7 +101,14 @@ async def create_nodes(client, store, settings, *, nodes, confirm=False, descrip
                 raise NRError(f"Target tab '{z}' not found for node '{n['id']}'")
             if n["id"] in existing:
                 raise NRError(f"Node ID '{n['id']}' already exists")
-        return copy.deepcopy(flows) + layout.place_new(flows, nodes)
+        out = copy.deepcopy(flows) + layout.place_new(flows, nodes)
+        by_id = {f["id"]: f for f in out}
+        for n in out[len(flows):]:
+            # keep g and nodes in agreement: a node joining an existing group must be in its nodes list
+            grp = by_id.get(n.get("g"))
+            if grp and grp.get("type") == "group" and n["id"] not in grp.get("nodes", []):
+                grp.setdefault("nodes", []).append(n["id"])
+        return out
 
     summary = description or f"create {len(nodes)} node(s): {[n['id'] for n in nodes]}"
     return await commit(client, store, settings, rebuild=rebuild, summary=summary, confirm=confirm)
