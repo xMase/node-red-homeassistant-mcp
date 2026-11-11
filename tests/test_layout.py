@@ -814,6 +814,20 @@ async def test_tidy_half_cell_offset_keeps_columns_even(settings_auto):
     assert all(x % geometry.GRID == 0 for x in xs)
 
 
+def test_place_new_two_new_groups_keep_margin():
+    # a block placed earlier in the same call is an obstacle with its group padding, so new groups keep MARGIN
+    def chain(p, g):
+        return [{"id": p + "i", "type": "inject", "z": "tA", "g": g, "wires": [[p + "d"]]},
+                {"id": p + "d", "type": "debug", "z": "tA", "g": g, "wires": []}]
+    new = ([{"id": "G1", "type": "group", "z": "tA", "nodes": ["ai", "ad"]},
+            {"id": "G2", "type": "group", "z": "tA", "nodes": ["bi", "bd"]}] + chain("a", "G1") + chain("b", "G2"))
+    flows = [{"id": "tA", "type": "tab"}, {"id": "x", "type": "debug", "z": "tA", "x": 300, "y": 100, "wires": []}]
+    by = {n["id"]: n for n in flows + layout.place_new(flows, new)}
+    b1, b2 = geometry.member_box(by, by["G1"]), geometry.member_box(by, by["G2"])
+    gap = max(b2[0] - b1[2], b1[0] - b2[2], b2[1] - b1[3], b1[1] - b2[3])
+    assert gap >= layout.MARGIN - geometry.GRID / 2
+
+
 def test_place_new_long_names_do_not_overlap():
     new = [{"id": i, "type": "function", "z": "tA", "name": i * 40, "wires": [[n]] if n else [[]]}
            for i, n in (("a", "b"), ("b", "c"), ("c", None))]
