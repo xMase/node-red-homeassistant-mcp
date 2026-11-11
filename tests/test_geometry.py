@@ -39,8 +39,10 @@ def test_refit_matches_editor_fixture():
         if n.get("type") == "group":
             for k in "xywh":
                 n.pop(k, None)
+    before = copy.deepcopy(stripped)
     ids = {n["id"] for n in flows if n.get("type") == "group"}
     out = {n["id"]: n for n in refit(stripped, ids)}
+    assert stripped == before  # refit must not mutate its input: rebuild closures (pack_groups) refit their own input
     for g in flows:
         if g.get("type") != "group":
             continue
