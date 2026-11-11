@@ -98,7 +98,8 @@ def test_place_new_left_to_right():
     out = layout.place_new([{"id": "tA", "type": "tab"}], _chain3())
     xs = [n["x"] for n in out]
     assert xs == sorted(set(xs)) and len({n["y"] for n in out}) == 1
-    assert all(n["x"] % 20 == 0 and n["y"] % 20 == 0 for n in out)
+    # left edges (not centres) sit on the grid: a column is left-aligned
+    assert all(_rect(n)[0] % 20 == 0 and n["y"] % 20 == 0 for n in out)
 
 
 def test_place_new_keeps_given_coords():
@@ -140,7 +141,7 @@ def test_place_new_prefers_ratio_not_tall_column():
     # tall obstacle: a block below would give ~1:1, to the right ~2:1 -> right wins
     flows = [{"id": "tA", "type": "tab"}, _grp("g1", 100, 100, 300, 600)]
     out = layout.place_new(flows, _chain3())
-    assert [(n["x"], n["y"]) for n in out] == [(480, 120), (680, 120), (840, 120)]
+    assert [(n["x"], n["y"]) for n in out] == [(490, 120), (670, 120), (850, 120)]  # centres; left edges 440 / 620 / 800
 
 
 def test_place_new_wide_short_group_goes_below():
@@ -825,7 +826,8 @@ async def test_tidy_half_cell_offset_keeps_columns_even(settings_auto):
     out = await _tidy_result(settings_auto, fl)
     xs = [next(n for n in out if n["id"] == i)["x"] for i in ids]
     assert [b - a for a, b in zip(xs, xs[1:])] == [layout.COL_W] * 3
-    assert all(x % geometry.GRID == 0 for x in xs)
+    lefts = [geometry.node_rect(next(n for n in out if n["id"] == i))[0] for i in ids]
+    assert all(v % geometry.GRID == 0 for v in lefts)  # left edges, not centres, are on the grid
 
 
 def test_place_new_two_new_groups_keep_margin():
@@ -967,9 +969,9 @@ async def test_tidy_growth_pushes_neighbour_down_only(settings_auto):
     assert r["deployed"] is True, r
     got = _by(c)
     assert not _codes(c._flows, "group-overlap", ("G", "H", "K"))
-    assert got["H"]["y"] > old["H"]["y"] and got["h1"]["x"] == old["h1"]["x"]
+    assert got["H"]["y"] > old["H"]["y"] and abs(got["h1"]["x"] - old["h1"]["x"]) <= geometry.GRID // 2  # tidy re-snaps the left edge only
     assert got["h1"]["y"] - old["h1"]["y"] == got["H"]["y"] - old["H"]["y"]
-    assert (got["K"]["x"], got["K"]["y"]) == (old["K"]["x"], old["K"]["y"])
+    assert got["K"]["y"] == old["K"]["y"] and abs(got["K"]["x"] - old["K"]["x"]) <= geometry.GRID // 2
     assert got["k1"]["y"] == old["k1"]["y"]
     assert (got["H"]["y"] - old["H"]["y"]) % geometry.GRID == 0
     assert got["G"]["y"] < got["H"]["y"]
@@ -1002,8 +1004,8 @@ async def test_tidy_push_leaves_preexisting_group_overlap(settings_auto):
     r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
     assert r["deployed"] is True, r
     got = _by(c)
-    for i in ("P1", "P2", "p1", "p2"):
-        assert (got[i]["x"], got[i]["y"]) == (old[i]["x"], old[i]["y"])
+    for i in ("P1", "P2", "p1", "p2"):  # the push moves nothing; tidy only re-snaps left edges (<= half a cell)
+        assert got[i]["y"] == old[i]["y"] and abs(got[i]["x"] - old[i]["x"]) <= geometry.GRID // 2
 
 
 def test_push_level_terminates_when_the_rect_cannot_move():
@@ -1065,3 +1067,41 @@ async def test_tidy_nested_push_moves_ungrouped_node_below_parent(settings_auto)
     assert got["d"]["y"] > old["d"]["y"]  # B was pushed down inside P
     assert got["u"]["y"] > old["u"]["y"] and got["u"]["x"] == old["u"]["x"]
     assert not _codes(c._flows, "stray-in-group", ("P", "A", "B", "u"))
+
+
+def _fn(i, name, z="t", g=None, wires=()):
+    n = {"id": i, "type": "function", "z": z, "name": name, "wires": [list(wires)]}
+    if g:
+        n["g"] = g
+    return n
+
+
+def _ragged_column(z="t", g=None):
+    src = {"id": "s", "type": "inject", "z": z, "wires": [["m1", "m2", "m3"]]}
+    if g:
+        src["g"] = g
+    return [src, _fn("m1", "x", z, g), _fn("m2", "a medium length name", z, g),
+            _fn("m3", "a very very very long function node name indeed", z, g)]
+
+
+def _assert_left_aligned(nodes):
+    lefts = {geometry.node_rect(n)[0] for n in nodes}
+    assert len(lefts) == 1 and lefts.pop() % geometry.GRID == 0
+    assert len({geometry.node_size(n)[0] for n in nodes}) == 3  # widths really differ
+
+
+async def test_tidy_column_is_left_aligned(settings_auto):
+    ids = ["s", "m1", "m2", "m3"]
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ids}]
+    fl += _ragged_column(g="G")
+    for k, n in enumerate(fl[2:]):
+        n["x"], n["y"] = 100 + 13 * k, 100 + 7 * k
+    _gbox(fl, "G")
+    out = await _tidy_result(settings_auto, fl)
+    _assert_left_aligned([n for n in out if n["id"] in ("m1", "m2", "m3")])
+
+
+def test_place_new_column_is_left_aligned():
+    out = layout.place_new([{"id": "tA", "type": "tab"}], _ragged_column("tA"))
+    _assert_left_aligned([n for n in out if n["id"] in ("m1", "m2", "m3")])

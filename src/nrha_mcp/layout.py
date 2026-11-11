@@ -97,8 +97,9 @@ def _snap(v: float) -> int:
 
 
 def _relative_positions(nodes: list[dict]) -> dict[str, tuple[int, int]]:
-    """Node centres by wire depth, spaced by real node size. Steps are whole grid cells, so a
-    later snap shifts every node of a column or row alike and never closes a gap."""
+    """Node centres by wire depth, spaced by real node size. Nodes of a column are left-aligned:
+    column left edges and row steps are whole grid cells, so one snapped shift keeps every left
+    edge on the grid and equal within its column (centres may sit at 10 mod 20)."""
     cols = columns(nodes)
     size = {n["id"]: geometry.node_size(n) for n in nodes}
     step = lambda d: geometry.GRID * math.ceil(d / geometry.GRID)
@@ -106,10 +107,10 @@ def _relative_positions(nodes: list[dict]) -> dict[str, tuple[int, int]]:
     for n in nodes:
         c = cols[n["id"]]
         width[c] = max(width.get(c, 0), size[n["id"]][0])
-    cx: dict[int, int] = {}
+    left: dict[int, int] = {}
     prev = None
     for c in sorted(width):
-        cx[c] = 0 if prev is None else cx[prev] + step(width[prev] / 2 + COL_W - geometry.NODE_W + width[c] / 2)
+        left[c] = 0 if prev is None else left[prev] + step(width[prev] + COL_W - geometry.NODE_W)
         prev = c
     bottom: dict[int, tuple[int, int]] = {}  # column -> (last centre y, its height)
     out = {}
@@ -117,7 +118,7 @@ def _relative_positions(nodes: list[dict]) -> dict[str, tuple[int, int]]:
         c, h = cols[n["id"]], size[n["id"]][1]
         y = 0 if c not in bottom else bottom[c][0] + step(bottom[c][1] / 2 + ROW_H - geometry.NODE_H + h / 2)
         bottom[c] = (y, h)
-        out[n["id"]] = (cx[c], y)
+        out[n["id"]] = (left[c] + size[n["id"]][0] // 2, y)
     return out
 
 
@@ -155,8 +156,9 @@ def _free_block(block: list[dict], grouped: bool, obstacles: list[tuple]) -> Non
         ox, oy = best[2], best[1]
     else:
         ox, oy = 100, 100
+    dx = _snap(ox - rel[0])  # snap the shift once: left edges stay equal within a column
     for n in block:  # a lone x or y is not a position (node_rect is None): place the node whole
-        n["x"] = _snap(rel_pos[n["id"]][0] - rel[0] + ox)
+        n["x"] = rel_pos[n["id"]][0] + dx
         n["y"] = _snap(rel_pos[n["id"]][1] - rel[1] + oy)
 
 
@@ -342,7 +344,7 @@ def _tidy_group(by_id: dict, g: dict) -> None:
         for m in reversed(comments):
             w, h = geometry.node_size(m)
             cy = geometry.GRID * math.floor((edge - COMMENT_GAP - h / 2) / geometry.GRID)
-            rel[m["id"]] = (_snap(left + w / 2), cy)
+            rel[m["id"]] = (left + w / 2, cy)
             edge = cy - h / 2
         members = comments + wired
     for m in members:

@@ -165,8 +165,10 @@ server; nodes with `x`/`y` keep them (existing behaviour, backward compatible). 
 the same call without `x/y/w/h` get them from refit. Algorithm for the unplaced nodes of one container:
 
 - Column = longest-path depth over the wires among the new nodes (back edges of cycles ignored);
-  `x = col * 180`, rows stacked 80 px apart within a column, stable order (input order). Nodes of the
-  same new group stay contiguous; each new group is laid out as its own block.
+  `x = col * 180`, rows stacked 80 px apart within a column, stable order (input order). Nodes in a
+  column are left-aligned (2026-11-11): the column's left edge is on the 20 px grid and each node's
+  centre is that edge plus half its own width, so nodes of different widths share one left edge.
+  Nodes of the same new group stay contiguous; each new group is laid out as its own block.
 - Each block is put in free space of the container: candidate origins at the corners of existing
   content (bottom-left packing, 40 px margin), preferring the candidate that keeps the container's
   bounding box closest to a 1.6 width/height ratio. Never inside an existing group box. This is the
