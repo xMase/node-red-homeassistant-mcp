@@ -373,8 +373,8 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
     def parent(n):
         return n.get("g") if n.get("g") in by_id else None
 
-    def rect(n):
-        return geometry.node_rect(n) or geometry.member_box(by_id, n)
+    def rect(n):  # own box only: a push moves n's own y, so its rect always moves and the loop ends
+        return geometry.node_rect(n)
 
     items = [n for n in result if n.get("z") == cid and n.get("type") not in ("tab", "subflow")
              and parent(n) == pid and rect(n)]

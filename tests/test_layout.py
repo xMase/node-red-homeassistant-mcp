@@ -1004,3 +1004,23 @@ async def test_tidy_push_leaves_preexisting_group_overlap(settings_auto):
     got = _by(c)
     for i in ("P1", "P2", "p1", "p2"):
         assert (got[i]["x"], got[i]["y"]) == (old[i]["x"], old[i]["y"])
+
+
+def test_push_level_terminates_when_the_rect_cannot_move():
+    # a box-less group's rect comes from `nodes`, but the push moves members by `g`; when they disagree
+    # (hand-edited flow) the rect never moves, and the push must stop instead of looping forever
+    import signal
+
+    def boom(*_):
+        raise TimeoutError("push-down did not terminate")
+    flows = [{"id": "t", "type": "tab"},
+             {"id": "G1", "type": "group", "z": "t", "nodes": [], "x": 0, "y": 0, "w": 400, "h": 200},
+             {"id": "G2", "type": "group", "z": "t", "nodes": ["m"]},
+             {"id": "m", "type": "debug", "z": "t", "x": 100, "y": 100, "wires": []}]
+    old = signal.signal(signal.SIGALRM, boom)
+    signal.alarm(5)
+    try:
+        layout._push_level([], flows, "t", None)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
