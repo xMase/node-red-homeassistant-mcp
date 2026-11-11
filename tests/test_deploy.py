@@ -1,5 +1,8 @@
 import pytest
 
+from nrha_mcp import edit, layout, subflow_edit
+from nrha_mcp.client import NRError
+from tests.conftest import FakeNRClient
 from nrha_mcp.deploy import diff_flows, commit
 
 
@@ -214,3 +217,30 @@ async def test_commit_conflict_retry_reruns_gate(settings_auto):
     assert res["deployed"] is False and "refused" in res
     assert len(client.post_calls) == 1
     assert len(store.snapshots) == 1
+
+
+@pytest.mark.parametrize("call", [
+    lambda c, s, st: edit.add_wire(c, s, st, from_id="a", output_index=0, to_id="b"),
+    lambda c, s, st: subflow_edit.instantiate_subflow(c, s, st, subflow="S", z="t1"),
+    lambda c, s, st: subflow_edit.add_subflow_port(c, s, st, subflow="S"),
+    lambda c, s, st: subflow_edit.remove_subflow_port(c, s, st, subflow="S", index=0),
+    lambda c, s, st: subflow_edit.delete_subflow(c, s, st, subflow="S"),
+    lambda c, s, st: subflow_edit.create_subflow(
+        c, s, st, name="N", internal_nodes=[{"id": "i1", "type": "function"}], outputs=[]),
+    lambda c, s, st: layout.tidy_layout(c, s, st, flow="T"),
+    lambda c, s, st: layout.arrange_groups(c, s, st, flow="T"),
+    lambda c, s, st: layout.decouple_groups(c, s, st, flow="T"),
+])
+async def test_lookup_tools_refuse_existing_malformed(settings_auto, call):
+    flows = [
+        {"id": "t1", "type": "tab", "label": "T"},
+        {"id": "a", "type": "inject", "z": "t1", "x": 100, "y": 100, "wires": [[]]},
+        {"id": "b", "type": "debug", "z": "t1", "x": 300, "y": 100},
+        {"id": "sf", "type": "subflow", "name": "S", "in": [], "out": []},
+        {"type": "inject", "z": "t1"},
+        {"id": "sf2", "type": "subflow", "name": 5},
+    ]
+    client = FakeNRClient(flows)
+    with pytest.raises(NRError, match="already in Node-RED"):
+        await call(client, StubStore(), settings_auto)
+    assert client.post_calls == []

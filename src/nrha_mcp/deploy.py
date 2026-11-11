@@ -88,6 +88,17 @@ def _refused(refusal, summary, preview, checks):
     return {"deployed": False, **refusal, "summary": summary, "preview": preview, "checks": checks}
 
 
+async def current_flows(client) -> list[dict]:
+    """Current flows for a tool's lookups before commit; refuses malformed data as the gate does,
+    because those lookups read the same fields."""
+    flows, _ = await client.get_flows()
+    if bad := validate.malformed(flows):
+        raise NRError(f"{len(bad)} malformed field(s) already in Node-RED: "
+                      + "; ".join(f["message"] for f in bad)
+                      + ". Fix these nodes in the Node-RED editor, then retry.")
+    return flows
+
+
 async def commit(client, store, settings, *, rebuild, summary, confirm=False, gate=True):
     """Run the safety gate.
 

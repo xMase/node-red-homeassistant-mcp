@@ -9,7 +9,7 @@ import secrets
 
 from . import validate
 from .client import NRError, NRNotFoundError  # noqa: F401  (NRNotFoundError raised via flows helpers)
-from .deploy import commit
+from .deploy import commit, current_flows
 from .flows import _resolve_subflow, _find_subflow_def_id
 
 
@@ -22,7 +22,7 @@ def _new_node_id(existing: set[str]) -> str:
 
 async def instantiate_subflow(client, store, settings, *, subflow, z, name=None,
                               env=None, confirm=False):
-    flows, _ = await client.get_flows()
+    flows = await current_flows(client)
     def_id = _find_subflow_def_id(flows, subflow)          # raises NRNotFoundError
     if not any(f.get("id") == z and f.get("type") == "tab" for f in flows):
         raise NRError(f"Target tab '{z}' not found")
@@ -43,7 +43,7 @@ async def instantiate_subflow(client, store, settings, *, subflow, z, name=None,
 
 async def add_subflow_port(client, store, settings, *, subflow, label=None,
                            source=None, confirm=False):
-    flows, _ = await client.get_flows()
+    flows = await current_flows(client)
     def_id = _find_subflow_def_id(flows, subflow)
     if source is not None:
         sid = source.get("node_id")
@@ -70,7 +70,7 @@ async def add_subflow_port(client, store, settings, *, subflow, label=None,
 
 
 async def remove_subflow_port(client, store, settings, *, subflow, index, confirm=False):
-    flows, _ = await client.get_flows()
+    flows = await current_flows(client)
     def_id = _find_subflow_def_id(flows, subflow)
 
     def rebuild(fl):
@@ -96,7 +96,7 @@ async def remove_subflow_port(client, store, settings, *, subflow, index, confir
 
 
 async def delete_subflow(client, store, settings, *, subflow, cascade=False, confirm=False):
-    flows, _ = await client.get_flows()
+    flows = await current_flows(client)
     def_id = _find_subflow_def_id(flows, subflow)
 
     def rebuild(fl):
@@ -134,7 +134,7 @@ async def create_subflow(client, store, settings, *, name, internal_nodes, outpu
     input_list = ([] if input_to is None
                   else [input_to] if isinstance(input_to, str) else list(input_to))
 
-    flows, _ = await client.get_flows()
+    flows = await current_flows(client)
     def_id = _new_node_id({f["id"] for f in flows} | set(internal_ids))
 
     id_set = set(internal_ids)

@@ -8,7 +8,7 @@ import copy
 
 from . import layout, validate
 from .client import NRError, NRNotFoundError
-from .deploy import commit
+from .deploy import commit, current_flows
 
 IMMUTABLE = {"id", "type", "z"}
 
@@ -54,7 +54,7 @@ async def safe_deploy_many(client, store, settings, *, updates, confirm=False, d
 
 async def add_wire(client, store, settings, *, from_id, output_index, to_id, confirm=False):
     # Pre-check idempotency against current state (cheap, avoids a needless deploy)
-    flows, _ = await client.get_flows()
+    flows = await current_flows(client)
     ids = {f["id"] for f in flows}
     if from_id not in ids:
         raise NRNotFoundError(f"Source node not found: '{from_id}'")

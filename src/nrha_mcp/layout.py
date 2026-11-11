@@ -6,7 +6,7 @@ import math
 
 from . import geometry
 from .client import NRClient, NRError, NRNotFoundError
-from .deploy import commit
+from .deploy import commit, current_flows
 from .flows import _resolve_container
 
 COL_W = 180
@@ -384,7 +384,7 @@ def _settle_below(n: dict, taken: list[tuple]) -> None:
 async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: str | None = None,
                       confirm: bool = False) -> dict:
     """Re-lay out members of each group by wires; see the nr_tidy_layout tool."""
-    all_flows, _ = await client.get_flows()
+    all_flows = await current_flows(client)
     cid = _resolve_container(all_flows, flow)["id"]
     groups = [g for g in all_flows if g.get("type") == "group" and g.get("z") == cid]
     if group is not None:
@@ -439,7 +439,7 @@ async def arrange_groups(client: NRClient, store, settings, *, flow: str, order:
         raise NRError(f"unsupported order '{order}' (valid: {', '.join(ORDERS)})")
     if columns is not None and columns < 1:
         raise NRError("columns must be >= 1")
-    all_flows, _ = await client.get_flows()
+    all_flows = await current_flows(client)
     cid = _resolve_container(all_flows, flow)["id"]
 
     def rebuild(flows):
@@ -543,7 +543,7 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
 async def decouple_groups(client: NRClient, store, settings, *, flow: str, group: str | None = None,
                           confirm: bool = False) -> dict:
     """Replace wires between groups with link out/in pairs; see the nr_decouple_groups tool."""
-    all_flows, _ = await client.get_flows()
+    all_flows = await current_flows(client)
     cid = _resolve_container(all_flows, flow)["id"]
     only = None
     if group is not None:
