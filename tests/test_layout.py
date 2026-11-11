@@ -44,6 +44,31 @@ async def test_layout_check_subflow():
     assert c["ungrouped"] == 1  # node without x/y is ignored
 
 
+async def test_layout_check_full_order_bbox_ratio_and_empty():
+    def inj(i, z, x):
+        return {"id": i, "type": "inject", "z": z, "x": x, "y": 100, "wires": [[]]}
+
+    def grp(i, x, y):
+        return {"id": i, "type": "group", "z": "err", "x": x, "y": y, "w": 200, "h": 100, "nodes": []}
+
+    # Listed in reverse of the expected order so input order cannot fake a pass.
+    flows = [
+        *({"id": t, "type": "tab"} for t in ("e", "q", "w", "warn", "err")),
+        inj("q1", "q", 100), inj("q2", "q", 300),
+        inj("w1", "w", 100), inj("w2", "w", 1500),
+        inj("v1", "warn", 100), inj("v2", "warn", 110),
+        grp("g1", 0, 0), grp("g2", 100, 50),
+    ]
+    res = await layout.layout_check(FakeNRClient(flows=flows))
+    # err (group-overlap error) outranks warn despite the smaller ratio deviation.
+    assert [c["id"] for c in res["containers"]] == ["err", "warn", "w", "q", "e"]
+    by_id = {c["id"]: c for c in res["containers"]}
+    assert (by_id["w"]["bbox"], by_id["w"]["ratio"]) == ([50.0, 85.0, 1550.0, 115.0], 50.0)
+    assert (by_id["q"]["bbox"], by_id["q"]["ratio"]) == ([50.0, 85.0, 350.0, 115.0], 10.0)
+    e = by_id["e"]
+    assert (e["bbox"], e["ratio"], e["findings"], e["ungrouped"]) == (None, None, [], 0)
+
+
 # ---- automatic placement ----
 def _rect(n):
     return geometry.node_rect(n)
