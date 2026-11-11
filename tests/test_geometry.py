@@ -101,6 +101,15 @@ def _fn(nid, x, y, g=None, z="t"):
     return d
 
 
+def test_groups_to_refit_membership_change():
+    before = [_grp("A", 0, 0, 200, 100, ["n"]), _grp("B", 400, 0, 200, 100), _fn("n", 100, 50, g="A")]
+    moved = copy.deepcopy(before)  # n leaves A and joins B without moving
+    moved[0]["nodes"], moved[1]["nodes"], moved[2]["g"] = [], ["n"], "B"
+    assert groups_to_refit(before, moved) == {"A", "B"}
+    deleted = [before[0] | {"nodes": []}, before[1]]  # n deleted: only A's member list shows it
+    assert groups_to_refit(before, deleted) == {"A"}
+
+
 def _codes(findings):
     return sorted(f["code"] for f in findings)
 
