@@ -189,7 +189,7 @@ async def test_basic_mode_does_not_refresh_on_401():
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_post_flows_uses_nodes_deployment_type():
+async def test_post_flows_sends_v2_api_and_nodes_deployment_headers():
     route = respx.post("http://nr.test/flows").mock(return_value=httpx.Response(200, json={"rev": "r2"}))
     c = make_client()
     await c.post_flows([], "r")
