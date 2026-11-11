@@ -21,6 +21,8 @@ import httpx
 from mcp import ClientSession
 from mcp.client.stdio import stdio_client, StdioServerParameters
 
+from nrha_mcp import geometry
+
 NR_URL = os.environ.get("NR_URL", "http://localhost:1880")
 BACKUP_DIR = os.environ.get("BACKUP_DIR", "./backups")
 
@@ -277,9 +279,10 @@ async def run_smoke():
                 r = await http.get(f"{NR_URL}/flows", headers={"Node-RED-API-Version": "v2"})
                 r.raise_for_status()
             by_id = {n["id"]: n for n in r.json()["flows"]}
-            for axis in ("x", "y"):
-                v = by_id[dbg_id].get(axis)
-                assert isinstance(v, (int, float)) and v % 20 == 0, f"{axis} not placed on the grid: {by_id[dbg_id]}"
+            # columns are left-aligned: the left edge (not the centre) sits on the grid
+            dbg = by_id[dbg_id]
+            for axis, v in (("x", dbg.get("x", 0) - geometry.node_size(dbg)[0] / 2), ("y", dbg.get("y"))):
+                assert isinstance(v, (int, float)) and v % 20 == 0, f"{axis} not placed on the grid: {dbg}"
             for key in ("x", "y", "w", "h"):
                 assert isinstance(by_id[grp2_id].get(key), (int, float)), f"group {key} not set: {by_id[grp2_id]}"
             wire = _parse(await session.call_tool("nr_add_wire", {
