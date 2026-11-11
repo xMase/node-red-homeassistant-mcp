@@ -37,7 +37,7 @@ def _bad_fields(n) -> list[tuple[str, str]]:
     if not n.get("type"):
         bad.append(("missing_type", f"Node '{nid}' missing 'type'"))
     bad += [("bad_field_type", f"Node '{nid}': '{k}' must be a string")
-            for k in ("id", "type", "z", "g", "name") if n.get(k) is not None and not isinstance(n[k], str)]
+            for k in ("id", "type", "z", "g", "name", "label") if n.get(k) is not None and not isinstance(n[k], str)]
     wires = n.get("wires")
     if wires is not None and not (isinstance(wires, list) and all(_ids(o) for o in wires)):
         bad.append(("bad_field_type", f"Node '{nid}': 'wires' must be a list of lists of node ids"))

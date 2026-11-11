@@ -297,3 +297,12 @@ async def test_create_subflow_propose_writes_nothing(settings_propose, tmp_path)
     assert res["deployed"] is False
     assert "subflow_id" in res
     assert client.post_calls == []
+
+
+async def test_instantiate_subflow_null_name_is_not_a_crash(settings_auto, tmp_path):
+    # a null subflow name passes malformed() (None means absent) and must not break the name lookup
+    flows = [{"id": "tab1", "type": "tab", "label": "Main"},
+             {"id": "sfx", "type": "subflow", "name": None, "in": [], "out": []}]
+    with pytest.raises(NRNotFoundError):
+        await subflow_edit.instantiate_subflow(FakeNRClient(flows=flows), BackupStore(str(tmp_path)),
+                                               settings_auto, subflow="nothing", z="tab1")
