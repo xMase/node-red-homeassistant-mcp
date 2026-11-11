@@ -108,6 +108,9 @@ def test_groups_to_refit_membership_change():
     assert groups_to_refit(before, moved) == {"A", "B"}
     deleted = [before[0] | {"nodes": []}, before[1]]  # n deleted: only A's member list shows it
     assert groups_to_refit(before, deleted) == {"A"}
+    retagged = copy.deepcopy(before)  # only g changes (safe_deploy fields={"g": "B"}): nodes lists untouched
+    retagged[2]["g"] = "B"
+    assert groups_to_refit(before, retagged) == {"A", "B"}
 
 
 def _codes(findings):
