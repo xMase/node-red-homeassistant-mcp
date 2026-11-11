@@ -154,11 +154,9 @@ def _free_block(block: list[dict], grouped: bool, obstacles: list[tuple]) -> Non
         ox, oy = best[2], best[1]
     else:
         ox, oy = 100, 100
-    for n in block:
-        if not geometry._num(n.get("x")):
-            n["x"] = _snap(n["_rx"] - rel[0] + ox)
-        if not geometry._num(n.get("y")):
-            n["y"] = _snap(n["_ry"] - rel[1] + oy)
+    for n in block:  # a lone x or y is not a position (node_rect is None): place the node whole
+        n["x"] = _snap(n["_rx"] - rel[0] + ox)
+        n["y"] = _snap(n["_ry"] - rel[1] + oy)
 
 
 def _join_group(n: dict, group_rect, taken: list[tuple]) -> bool:

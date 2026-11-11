@@ -82,6 +82,14 @@ def test_place_new_keeps_given_coords():
     assert "x" in out[0] and "x" not in new[0]
 
 
+def test_place_new_lone_coordinate_is_placed_whole():
+    flows = [{"id": "tA", "type": "tab"},
+             {"id": "e", "type": "change", "z": "tA", "x": 200, "y": 100, "wires": [[]]}]
+    out = layout.place_new(flows, [{"id": "n", "type": "change", "z": "tA", "y": 100, "wires": [[]]}])
+    assert not geometry._overlap(geometry.node_rect(out[0]), geometry.node_rect(flows[1]))
+    assert out[0]["x"] % 20 == 0 and out[0]["y"] % 20 == 0
+
+
 def _grp(gid, x, y, w, h, z="tA", nodes=()):
     return {"id": gid, "type": "group", "z": z, "x": x, "y": y, "w": w, "h": h, "nodes": list(nodes)}
 
