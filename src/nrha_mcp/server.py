@@ -252,7 +252,7 @@ async def nr_validate_flow(nodes: list[dict] | None = None) -> str:
 # ---- mutating (confirm-gated) ----
 @mcp.tool()
 async def nr_tidy_layout(flow: str, group: str | None = None, confirm: bool = False) -> str:
-    """Re-lay out nodes inside each group (or one group) left→right by wires, resize group boxes, move stray nodes out of foreign groups; repacks groups if that creates overlaps. Comments are stacked above the wired nodes. A group that tidy would make wider is left unchanged and listed in `skipped_wider` (groups with nested groups: `skipped_nested_parents`). Changes only x/y/w/h. Confirm-gated, backup-first."""
+    """Re-lay out nodes inside each group (or one group) left→right by wires, resize group boxes, move stray nodes out of foreign groups; repacks groups if that creates overlaps. Changes only x/y/w/h. Confirm-gated, backup-first."""
     return await _wrap(lambda: layout.tidy_layout(client, store, settings, flow=flow, group=group, confirm=confirm))
 
 

@@ -209,8 +209,8 @@ def _gbox(flows, gid):
 def _tidy_flows():
     fl = [{"id": "t", "type": "tab", "label": "T"},
           {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["c", "b", "a"]},
-          {"id": "a", "type": "inject", "z": "t", "g": "G", "x": 700, "y": 100, "wires": [["b"]]},
-          {"id": "b", "type": "function", "z": "t", "g": "G", "name": "b", "x": 400, "y": 100, "wires": [["c"]]},
+          {"id": "a", "type": "inject", "z": "t", "g": "G", "x": 300, "y": 100, "wires": [["b"]]},
+          {"id": "b", "type": "function", "z": "t", "g": "G", "name": "b", "x": 200, "y": 100, "wires": [["c"]]},
           {"id": "c", "type": "debug", "z": "t", "g": "G", "x": 100, "y": 100, "wires": []}]
     _gbox(fl, "G")
     return fl
@@ -298,7 +298,7 @@ async def test_tidy_skips_nested_parent(settings_propose):
     ch = r["preview"]["changed"]
     assert "a" in ch and "x" in ch["a"]  # child group was tidied
     assert "refused" not in r, r  # tidy of a nested child must pass the gate (no dead-lock)
-    assert ch["P"]["w"]["after"] != ch["P"]["w"]["before"]  # parent refit around its re-laid-out child
+    assert ch["P"]["w"]["after"] > ch["P"]["w"]["before"]  # parent refit around its wider child
 
 
 async def test_tidy_nested_siblings_growth_repacks(settings_auto):
@@ -778,8 +778,8 @@ async def test_tidy_wide_nodes_do_not_overlap(settings_auto):
     fl = [{"id": "t", "type": "tab", "label": "T"},
           {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["a", "b", "c"]},
           {"id": "a", "type": "function", "z": "t", "g": "G", "name": long("a"), "x": 100, "y": 100, "wires": [["b"]]},
-          {"id": "b", "type": "function", "z": "t", "g": "G", "name": long("b"), "x": 600, "y": 100, "wires": [["c"]]},
-          {"id": "c", "type": "function", "z": "t", "g": "G", "name": long("c"), "x": 1100, "y": 100, "wires": []}]
+          {"id": "b", "type": "function", "z": "t", "g": "G", "name": long("b"), "x": 110, "y": 100, "wires": [["c"]]},
+          {"id": "c", "type": "function", "z": "t", "g": "G", "name": long("c"), "x": 120, "y": 100, "wires": []}]
     assert geometry.node_size(fl[2])[0] >= 250
     _gbox(fl, "G")
     out = await _tidy_result(settings_auto, fl)
@@ -805,7 +805,7 @@ async def test_tidy_mixed_width_gap_is_standard(settings_auto):
     fl = [{"id": "t", "type": "tab", "label": "T"},
           {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["a", "b"]},
           {"id": "a", "type": "function", "z": "t", "g": "G", "name": "w" * 40, "x": 100, "y": 100, "wires": [["b"]]},
-          {"id": "b", "type": "inject", "z": "t", "g": "G", "x": 700, "y": 100, "wires": []}]
+          {"id": "b", "type": "inject", "z": "t", "g": "G", "x": 400, "y": 100, "wires": []}]
     _gbox(fl, "G")
     out = await _tidy_result(settings_auto, fl)
     ra, rb = (geometry.node_rect(next(n for n in out if n["id"] == i)) for i in "ab")
@@ -818,7 +818,7 @@ async def test_tidy_half_cell_offset_keeps_columns_even(settings_auto):
     ids = ["a", "b", "c", "d"]
     fl = [{"id": "t", "type": "tab", "label": "T"},
           {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ids}]
-    fl += [{"id": i, "type": "change", "z": "t", "g": "G", "name": "x", "x": 100 + 200 * k, "y": 100,
+    fl += [{"id": i, "type": "change", "z": "t", "g": "G", "name": "x", "x": 100 + 37 * k, "y": 100,
             "wires": [[ids[k + 1]]] if k < 3 else [[]]} for k, i in enumerate(ids)]
     _gbox(fl, "G")
     fl[1]["x"] = 34
@@ -939,35 +939,3 @@ async def test_tidy_comment_stacks_above_block_without_widening(settings_auto):
     lo, hi = _extent(by_id, ["k", "a", "b", "c"])
     assert hi - lo == max(kw, chain_r - chain_l)
 
-
-def _compact_chain_flows():
-    fl = [{"id": "t", "type": "tab", "label": "T"},
-          {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": [f"n{i}" for i in range(6)]}]
-    for i in range(6):
-        fl.append({"id": f"n{i}", "type": "function", "z": "t", "g": "G", "name": f"n{i}",
-                   "x": 200 + 200 * (i // 2), "y": 100 + 80 * (i % 2),
-                   "wires": [[f"n{i + 1}"]] if i < 5 else []})
-    _gbox(fl, "G")
-    return fl
-
-
-async def test_tidy_skips_group_it_would_widen(settings_auto):
-    fl = _compact_chain_flows()
-    before = {n["id"]: (n["x"], n["y"]) for n in fl if n["id"].startswith("n")}
-    c = _client(fl)
-    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
-    assert r["skipped_wider"] == ["G"]
-    assert {n["id"]: (n["x"], n["y"]) for n in c._flows if n["id"].startswith("n")} == before
-
-
-async def test_tidy_still_tidies_group_that_does_not_widen(settings_auto):
-    fl = _compact_chain_flows() + [
-        {"id": "H", "type": "group", "z": "t", "name": "Other", "nodes": ["p", "q"], "x": 0, "y": 600, "w": 10, "h": 10},
-        {"id": "p", "type": "inject", "z": "t", "g": "H", "x": 400, "y": 700, "wires": [["q"]]},
-        {"id": "q", "type": "debug", "z": "t", "g": "H", "x": 100, "y": 700, "wires": []}]
-    _gbox(fl, "H")
-    c = _client(fl)
-    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
-    got = {n["id"]: n for n in c._flows}
-    assert r["skipped_wider"] == ["G"]
-    assert got["p"]["x"] < got["q"]["x"]
