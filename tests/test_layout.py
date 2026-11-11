@@ -610,6 +610,20 @@ async def test_decouple_growth_repacks_not_refused(settings_auto):
     assert not [f for f in geometry.lint(c._flows, "t") if f["code"] == "group-overlap"]
 
 
+async def test_decouple_nested_siblings_growth_repacks(settings_auto):
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "P", "type": "group", "z": "t", "name": "P", "nodes": ["A", "B"]},
+          {"id": "A", "type": "group", "z": "t", "g": "P", "name": "A", "nodes": ["S"]},
+          {"id": "B", "type": "group", "z": "t", "g": "P", "name": "B", "nodes": ["T1"]},
+          {"id": "S", "type": "inject", "z": "t", "g": "A", "x": 200, "y": 100, "wires": [["T1"]]},
+          {"id": "T1", "type": "debug", "z": "t", "g": "B", "x": 420, "y": 100, "wires": []}]
+    for gid in ("A", "B", "P"):
+        _gbox(fl, gid)
+    c, r = await _decouple(fl, settings_auto)
+    assert r["deployed"] is True, r  # link out/in grow A and B into each other: repack inside P, not refused
+    assert geometry.new_findings(fl, c._flows) == []
+
+
 async def test_arrange_refits_stale_box_first(settings_auto):
     fl = [{"id": "t", "type": "tab", "label": "T"}]
     for gid, x in (("X", 100), ("A", 700), ("C", 1500)):
