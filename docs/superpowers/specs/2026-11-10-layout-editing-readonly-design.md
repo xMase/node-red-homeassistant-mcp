@@ -181,6 +181,17 @@ the same call without `x/y/w/h` get them from refit. Algorithm for the unplaced 
 above, keeping the group's top-left anchor; refit. Then move stray nodes (nodes inside a foreign group
 box) just outside it. Ungrouped nodes are otherwise not moved.
 
+Two rules added 2026-11-11 after real production data (tidy made groups much wider):
+- *Comments out of the columns.* `comment` nodes have no wires and a long one would widen column 0.
+  Tidy lays out only the other members in columns and stacks the comments above that block, left-aligned
+  with its left edge, one per row, 20 px apart (and 20 px above the block), in member order. A group
+  with only comments keeps the plain column layout.
+- *Tidy never widens a group.* Per group, the horizontal extent of its direct non-group members
+  (max right edge - min left edge) is measured before and after. If it grows, the group's member moves
+  are undone and its id is listed in the result key `skipped_wider` (next to `skipped_nested_parents`;
+  always present, empty when nothing was skipped). The comparison uses the members' current extent, not
+  the stored group `w`.
+
 **`nr_arrange_groups(flow, order="connected", columns=None, confirm=False)`** — repack the top-level
 groups of a tab/subflow into columns (each group into the currently shortest column; column count chosen
 so the bounding box is nearest the 1.6 ratio unless `columns` is given; gutter 40 px). Moving a group

@@ -404,14 +404,36 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
         groups = [g for g in groups if picked in geometry._chain(by_id, g["id"])]
     scope = {g["id"] for g in groups}
     skipped: list[str] = []
+    wider: list[str] = []
+
+    def member_width(by_id, g):
+        rs = [r for i in g.get("nodes") or [] if i in by_id and by_id[i].get("type") != "group"
+              and (r := geometry.node_rect(by_id[i])) is not None]
+        return max(r[2] for r in rs) - min(r[0] for r in rs) if rs else 0
 
     def rebuild(flows):
         result = copy.deepcopy(flows)
         by_id = {n["id"]: n for n in result if "id" in n}
         parents = {n["g"] for n in result if n.get("type") == "group" and n.get("g")}
         skipped[:] = sorted(scope & parents)
+        wider.clear()
         for gid in sorted((scope - parents) & by_id.keys()):
-            _tidy_group(by_id, by_id[gid])
+            g = by_id[gid]
+            members = [by_id[i] for i in g.get("nodes") or [] if i in by_id]
+            saved = [(m, m.get("x"), m.get("y")) for m in members]
+            before = member_width(by_id, g)
+            _tidy_group(by_id, g)
+            if member_width(by_id, g) > before:  # tidy must not widen a group: undo its moves
+                for m, x, y in saved:
+                    if x is None:
+                        m.pop("x", None)
+                    else:
+                        m["x"] = x
+                    if y is None:
+                        m.pop("y", None)
+                    else:
+                        m["y"] = y
+                wider.append(gid)
         all_ids = {n["id"] for n in result if n.get("type") == "group" and n.get("z") == cid}
         result = geometry.refit(result, all_ids)
         by_id = {n["id"]: n for n in result if "id" in n}
@@ -439,7 +461,7 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
 
     res = await commit(client, store, settings, rebuild=rebuild,
                        summary=f"Tidy layout of '{flow}'", confirm=confirm)
-    return {**res, "skipped_nested_parents": skipped}
+    return {**res, "skipped_nested_parents": skipped, "skipped_wider": wider}
 
 
 async def arrange_groups(client: NRClient, store, settings, *, flow: str, order: str = "connected",
