@@ -92,6 +92,7 @@ def validate_flows(flows, *, focus_ids=None, registered_types=None):
     # second pass: per-node checks, on well-formed nodes only (the rest is in `errors` already)
     ok = [n for n in flows if not _bad_fields(n)]
     group_z = {n["id"]: n.get("z") for n in ok if n["type"] == "group"}
+    named_comments = {n["id"] for n in ok if n["type"] == "comment" and (n.get("name") or "").strip()}
     for n in ok:
         nid, ntype = n["id"], n["type"]
         z = n.get("z")
@@ -112,6 +113,10 @@ def validate_flows(flows, *, focus_ids=None, registered_types=None):
                 if member not in ids:
                     errors.append(_finding("group_member_missing", nid,
                                            f"Group '{nid}' lists missing member '{member}'", focus_ids))
+            if not named_comments.intersection(n.get("nodes") or []):
+                # id only in the message: the gate keys on it, so a rename must not make it new
+                warnings.append(_finding("group_no_description", nid,
+                                         f"Group '{nid}' has no named comment node describing it", focus_ids))
         # warnings (heuristic)
         if (registered_types is not None and ntype
                 and ntype not in _STRUCTURAL_TYPES and not ntype.startswith("subflow:")

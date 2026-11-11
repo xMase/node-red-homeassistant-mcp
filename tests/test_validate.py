@@ -188,3 +188,16 @@ def test_link_call_and_return_not_checked_for_reciprocity():
              _link("r", "link out", ["ghost"], mode="return")]
     res = validate_flows(flows)
     assert not [f for f in res["errors"] + res["warnings"] if f["code"].startswith("link_")]
+
+
+
+def test_group_without_named_comment_is_a_warning_not_an_error():
+    flows = [_tab(),
+             {"id": "c1", "type": "comment", "z": "t1", "g": "g1", "name": "  "},
+             {"id": "c3", "type": "comment", "z": "t1", "g": "g3", "name": "Turns on the porch light"},
+             {"id": "g1", "type": "group", "z": "t1", "nodes": ["c1"]},
+             {"id": "g2", "type": "group", "z": "t1", "nodes": [], "info": "not shown on the canvas"},
+             {"id": "g3", "type": "group", "z": "t1", "nodes": ["c3"]}]
+    res = validate_flows(flows)
+    assert res["valid"] is True
+    assert sorted(w["node_id"] for w in res["warnings"] if w["code"] == "group_no_description") == ["g1", "g2"]
