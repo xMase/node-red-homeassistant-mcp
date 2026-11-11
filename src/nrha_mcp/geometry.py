@@ -136,7 +136,7 @@ def groups_to_refit(before: list[dict], after: list[dict]) -> set[str]:
         if n.get("type") == "group":
             o = old.get(n["id"])
             if o is None:
-                if not all(_num(n.get(k)) for k in "xywh"):
+                if node_rect(n) is None:
                     hit.add(n["id"])
             elif list(o.get("nodes") or []) != list(n.get("nodes") or []):
                 hit.add(n["id"])
