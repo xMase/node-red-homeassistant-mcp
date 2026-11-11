@@ -128,6 +128,16 @@ async def test_commit_refuses_new_group_overlap(settings_auto):
     assert client.post_calls == [] and store.snapshots == []
 
 
+async def test_commit_refuses_in_propose_preview(settings_propose):
+    flows = [_tab(), _grp("A", [], 100, 100, 200, 200), _grp("B", [], 600, 100, 200, 200)]
+    client, store = FakeNRClient(flows), StubStore()
+    res = await commit(client, store, settings_propose, rebuild=_moved("B", x=150), summary="mv")
+    assert res["deployed"] is False and res["refused"] and "hint" in res
+    assert res["checks"]["layout"]
+    assert "next" not in res  # a refused change is never offered for confirm
+    assert client.post_calls == [] and store.snapshots == []
+
+
 async def test_commit_existing_overlap_does_not_block(settings_auto):
     flows = [_tab(), _grp("A", [], 100, 100, 200, 200), _grp("B", [], 150, 100, 200, 200),
              _n("a", 1000, 1000)]
