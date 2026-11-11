@@ -199,9 +199,14 @@ right of the source group's members / left of the target group's members; refit.
 uses it when a cross-group wire is long and crosses other groups (guidance text, see below).
 
 **No dead-lock with the gate.** `nr_tidy_layout` and `nr_decouple_groups` grow group boxes. If their
-result has a new `group-overlap`, they repack the container's top-level groups (the `nr_arrange_groups`
-algorithm, `order="current"`) inside the same `rebuild`, so the gate never refuses them for an overlap
-they caused. `nr_tidy_layout` skips groups that contain a nested group (it tidies the children) and
+result has a new `group-overlap`, they resolve it inside the same `rebuild` by pushing content down
+(2026-11-11; this replaces the earlier repack with the `nr_arrange_groups` algorithm, which moved
+every group of the tab). Nested siblings go first (innermost parent first, then the parent is refitted),
+then the top level. Items of a level are its groups plus its ungrouped nodes; they are swept by
+(y, x, id). An item that collides with an already placed item (gap 40 px between two groups, 20 px
+otherwise) moves down, with all its descendants, by the smallest multiple of 20 px that clears it; only
+`y` changes. A pair that already overlapped in the input is left alone unless it got deeper. The gate
+therefore never refuses them for an overlap they caused, and the rest of the arrangement stays put. `nr_tidy_layout` skips groups that contain a nested group (it tidies the children) and
 lists them in its result.
 
 **"Only geometry" guarantee.** The `rebuild` of `nr_tidy_layout` and `nr_arrange_groups` asserts that,

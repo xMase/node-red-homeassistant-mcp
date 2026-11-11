@@ -364,9 +364,56 @@ def _pick_group(groups: list[dict], group: str, flow: str) -> list[dict]:
     return hits
 
 
+def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | None) -> None:
+    """Resolve new collisions among the items of one level (child groups of `pid`, or the
+    top level) by pushing items down in place; only y changes. Mutates `result`."""
+    by_id = {n["id"]: n for n in result if "id" in n}
+    old = {n["id"]: geometry.node_rect(n) for n in before if "id" in n}
+
+    def parent(n):
+        return n.get("g") if n.get("g") in by_id else None
+
+    def rect(n):
+        return geometry.node_rect(n) or geometry.member_box(by_id, n)
+
+    items = [n for n in result if n.get("z") == cid and n.get("type") not in ("tab", "subflow")
+             and parent(n) == pid and rect(n)]
+    items.sort(key=lambda n: (rect(n)[1], rect(n)[0], n["id"]))
+
+    def near(a, b, gap):
+        return geometry._overlap((a[0] - gap, a[1] - gap, a[2] + gap, a[3] + gap), b)
+
+    placed: list[dict] = []
+    for n in items:
+        both_groups = lambda o: n["type"] == "group" and o["type"] == "group"  # noqa: E731
+        while True:
+            hits = []
+            for o in placed:
+                gap = GUTTER if both_groups(o) else geometry.GRID
+                rn, ro, bn, bo = rect(n), rect(o), old.get(n["id"]), old.get(o["id"])
+                depth = min(rn[3], ro[3]) - max(rn[1], ro[1])
+
+                def worse(g):  # the pair is within `g` now and was not, or has got deeper
+                    return near(rn, ro, g) and not (bn and bo and near(bn, bo, g)
+                                                    and depth <= min(bn[3], bo[3]) - max(bn[1], bo[1]))
+
+                if worse(0) or worse(gap):
+                    hits.append((ro[3] + gap, rn[1]))
+            if not hits:
+                break
+            dy = geometry.GRID * math.ceil(max(h - top for h, top in hits) / geometry.GRID)
+            for m in result:
+                if m is n or (n["type"] == "group" and m.get("g")
+                              and n["id"] in geometry._chain(by_id, m["g"])):
+                    if geometry._num(m.get("y")):
+                        m["y"] += dy
+        placed.append(n)
+
+
 def _repack_overlaps(before: list[dict], result: list[dict], cid: str) -> list[dict]:
-    """Repack nested siblings (innermost parent first), then top-level groups, where `result`
-    has a group-overlap that `before` did not."""
+    """Where `result` has a group-overlap that `before` did not, push content down in place
+    (nested siblings first, innermost parent first, then the top level). Pre-existing
+    overlaps are left alone; the user's arrangement is otherwise kept."""
     by_id = {n["id"]: n for n in result if "id" in n}
     parents = sorted({g["g"] for g in by_id.values() if g.get("type") == "group" and g.get("g")
                       and g.get("z") == cid},
@@ -375,10 +422,11 @@ def _repack_overlaps(before: list[dict], result: list[dict], cid: str) -> list[d
         kids = {k["id"] for k in by_id.values() if k.get("type") == "group" and k.get("g") == pid}
         if any(f["code"] == "group-overlap" and set(f["ids"]) <= kids
                for f in geometry.new_findings(before, result)):
-            result = geometry.refit(pack_groups(result, cid, order="current", parent=pid), {pid})
+            _push_level(before, result, cid, pid)
+            result = geometry.refit(result, {pid})
             by_id = {n["id"]: n for n in result if "id" in n}
     if any(f["code"] == "group-overlap" for f in geometry.new_findings(before, result)):
-        result = pack_groups(result, cid, order="current")
+        _push_level(before, result, cid, None)
     return result
 
 

@@ -461,7 +461,7 @@ async def test_tidy_repack_does_not_cover_lower_ungrouped_band(settings_auto):
     _gbox(fl, "H")
     for n in fl:
         if n["id"] in ("a", "b", "c"):
-            n["x"] = 100  # tidy spreads G wider, into H, so _repack_overlaps runs pack_groups
+            n["x"] = 100  # tidy spreads G wider, into H, so _repack_overlaps pushes H down
     _gbox(fl, "G")
     fl += [{"id": f"u{y}", "type": "debug", "z": "t", "x": 100, "y": y, "wires": []}
            for y in (140, 380)]
@@ -470,7 +470,7 @@ async def test_tidy_repack_does_not_cover_lower_ungrouped_band(settings_auto):
     assert r["deployed"] is True, r
     old = {n["id"]: n for n in fl}
     h = next(n for n in c._flows if n["id"] == "H")
-    assert (h["x"], h["y"]) != (old["H"]["x"], old["H"]["y"])  # the repack ran
+    assert (h["x"], h["y"]) != (old["H"]["x"], old["H"]["y"])  # the push-down ran
     found = {f["code"] for f in geometry.new_findings(fl, c._flows)}
     assert not found & {"stray-in-group", "node-overlap"}
 
@@ -939,3 +939,68 @@ async def test_tidy_comment_stacks_above_block_without_widening(settings_auto):
     lo, hi = _extent(by_id, ["k", "a", "b", "c"])
     assert hi - lo == max(kw, chain_r - chain_l)
 
+
+
+def _push_flows(extra=()):
+    """G (grows wider on tidy) with neighbour H beside it, far group K, optional extra nodes."""
+    fl = _tidy_flows()
+    g0 = next(n for n in fl if n["id"] == "G")
+    hx = layout._snap(g0["x"] + g0["w"] + 20)
+    _stack_grp(fl, "H", ["h1"], hx + 80, layout._snap(g0["y"] + 40), "Neigh")
+    _stack_grp(fl, "K", ["k1"], 2000, layout._snap(g0["y"] + 40), "Far")
+    for n in fl:
+        if n["id"] in ("a", "b", "c"):
+            n["x"] = 100  # collapsed column: tidy spreads G wider, into H
+    _gbox(fl, "G")
+    return fl + list(extra)
+
+
+def _by(c):
+    return {n["id"]: n for n in c._flows}
+
+
+async def test_tidy_growth_pushes_neighbour_down_only(settings_auto):
+    fl = _push_flows()
+    old = {n["id"]: n for n in fl}
+    c = _client(fl)
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True, r
+    got = _by(c)
+    assert not _codes(c._flows, "group-overlap", ("G", "H", "K"))
+    assert got["H"]["y"] > old["H"]["y"] and got["h1"]["x"] == old["h1"]["x"]
+    assert got["h1"]["y"] - old["h1"]["y"] == got["H"]["y"] - old["H"]["y"]
+    assert (got["K"]["x"], got["K"]["y"]) == (old["K"]["x"], old["K"]["y"])
+    assert got["k1"]["y"] == old["k1"]["y"]
+    assert (got["H"]["y"] - old["H"]["y"]) % geometry.GRID == 0
+    assert got["G"]["y"] < got["H"]["y"]
+
+
+async def test_tidy_push_moves_ungrouped_node_below_only(settings_auto):
+    fl = _push_flows()
+    h = next(n for n in fl if n["id"] == "H")
+    below = {"id": "ub", "type": "debug", "z": "t", "x": h["x"] + 80, "y": h["y"] + h["h"] + 60, "wires": []}
+    away = {"id": "ua", "type": "debug", "z": "t", "x": 1500, "y": 900, "wires": []}
+    fl += [below, away]
+    old = {n["id"]: dict(n) for n in fl}
+    c = _client(fl)
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True, r
+    got = _by(c)
+    assert got["ub"]["y"] > old["ub"]["y"] and got["ub"]["x"] == old["ub"]["x"]
+    assert (got["ua"]["x"], got["ua"]["y"]) == (old["ua"]["x"], old["ua"]["y"])
+    assert not _codes(c._flows, "node-overlap", ("ub", "h1", "ua"))
+    assert not _codes(c._flows, "stray-in-group", ("ub", "H", "G"))
+
+
+async def test_tidy_push_leaves_preexisting_group_overlap(settings_auto):
+    fl = _push_flows()
+    _stack_grp(fl, "P1", ["p1"], 1000, 700, "P1")
+    _stack_grp(fl, "P2", ["p2"], 1040, 740, "P2")  # overlaps P1 already in `before`
+    old = {n["id"]: dict(n) for n in fl}
+    assert _codes(fl, "group-overlap", ("P1", "P2"))
+    c = _client(fl)
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True, r
+    got = _by(c)
+    for i in ("P1", "P2", "p1", "p2"):
+        assert (got[i]["x"], got[i]["y"]) == (old[i]["x"], old[i]["y"])
