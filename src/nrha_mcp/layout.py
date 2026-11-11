@@ -394,8 +394,9 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
                 depth = min(rn[3], ro[3]) - max(rn[1], ro[1])
 
                 def worse(g):  # the pair is within `g` now and was not, or has got deeper
-                    return near(rn, ro, g) and not (bn and bo and near(bn, bo, g)
-                                                    and depth <= min(bn[3], bo[3]) - max(bn[1], bo[1]))
+                    # one grid cell of slack: refit can grow a stored box by a few px without any real change
+                    return near(rn, ro, g) and not (bn and bo and near(bn, bo, g) and depth <= min(bn[3], bo[3])
+                                                    - max(bn[1], bo[1]) + geometry.GRID)
 
                 if worse(0) or worse(gap):
                     hits.append((ro[3] + gap, rn[1]))
@@ -418,6 +419,7 @@ def _repack_overlaps(before: list[dict], result: list[dict], cid: str) -> list[d
     parents = sorted({g["g"] for g in by_id.values() if g.get("type") == "group" and g.get("g")
                       and g.get("z") == cid},
                      key=lambda p: -len(geometry._chain(by_id, p)))  # innermost first
+    pushed = False
     for pid in parents:
         kids = {k["id"] for k in by_id.values() if k.get("type") == "group" and k.get("g") == pid}
         if any(f["code"] == "group-overlap" and set(f["ids"]) <= kids
@@ -425,7 +427,9 @@ def _repack_overlaps(before: list[dict], result: list[dict], cid: str) -> list[d
             _push_level(before, result, cid, pid)
             result = geometry.refit(result, {pid})
             by_id = {n["id"]: n for n in result if "id" in n}
-    if any(f["code"] == "group-overlap" for f in geometry.new_findings(before, result)):
+            pushed = True
+    # a parent grown by a nested push can cover what lies below it even without a new group-overlap
+    if pushed or any(f["code"] == "group-overlap" for f in geometry.new_findings(before, result)):
         _push_level(before, result, cid, None)
     return result
 

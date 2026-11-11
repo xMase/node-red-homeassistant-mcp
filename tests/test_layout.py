@@ -1024,3 +1024,44 @@ def test_push_level_terminates_when_the_rect_cannot_move():
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, old)
+
+
+async def test_tidy_push_leaves_preexisting_overlap_with_undersized_boxes(settings_auto):
+    # stored boxes a few px smaller than member_box: tidy's refit grows them, which must not count as "deeper"
+    fl = _push_flows()
+    _stack_grp(fl, "P1", ["p1"], 1000, 700, "P1")
+    _stack_grp(fl, "P2", ["p2"], 1040, 740, "P2")
+    for n in fl:
+        if n["id"] in ("P1", "P2"):
+            n["w"] -= 2
+            n["h"] -= 2
+    old = {n["id"]: dict(n) for n in fl}
+    c = _client(fl)
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True, r
+    got = _by(c)
+    for i in ("P2", "p2"):
+        assert got[i]["y"] == old[i]["y"]
+
+
+async def test_tidy_nested_push_moves_ungrouped_node_below_parent(settings_auto):
+    # A widens into its sibling B inside P; B is pushed down, P grows, and the free node u under P must follow
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "P", "type": "group", "z": "t", "name": "P", "nodes": ["A", "B"]},
+          {"id": "A", "type": "group", "z": "t", "g": "P", "name": "A", "nodes": ["a", "b", "c"]},
+          {"id": "B", "type": "group", "z": "t", "g": "P", "name": "B", "nodes": ["d"]}]
+    fl += [{"id": i, "type": "function", "z": "t", "g": "A", "x": 200, "y": 100 + 40 * k,
+            "wires": [[nxt]] if nxt else [[]]} for k, (i, nxt) in enumerate((("a", "b"), ("b", "c"), ("c", None)))]
+    fl += [{"id": "d", "type": "debug", "z": "t", "g": "B", "x": 460, "y": 140, "wires": []}]
+    for gid in ("A", "B", "P"):
+        _gbox(fl, gid)
+    p = next(n for n in fl if n["id"] == "P")
+    fl.append({"id": "u", "type": "debug", "z": "t", "x": 300, "y": layout._snap(p["y"] + p["h"] + 60), "wires": []})
+    old = {n["id"]: dict(n) for n in fl}
+    c = _client(fl)
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True, r
+    got = _by(c)
+    assert got["d"]["y"] > old["d"]["y"]  # B was pushed down inside P
+    assert got["u"]["y"] > old["u"]["y"] and got["u"]["x"] == old["u"]["x"]
+    assert not _codes(c._flows, "stray-in-group", ("P", "A", "B", "u"))
