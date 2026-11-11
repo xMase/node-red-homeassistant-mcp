@@ -1,5 +1,6 @@
 """Layout engine: layout report and automatic placement of new nodes."""
 
+import collections
 import copy
 import hashlib
 import math
@@ -357,6 +358,30 @@ def _tidy_group(by_id: dict, g: dict) -> None:
         m["x"], m["y"] = m["x"] + dx, m["y"] + dy
 
 
+def _align_group_edges(result: list[dict], ids: set[str]) -> None:
+    """Give top-level groups whose left edges lie within 2 grid cells of their cluster's first edge
+    the cluster's most common x (ties: the smallest); descendants move with their group."""
+    by_id = {n["id"]: n for n in result if "id" in n}
+    gs = sorted((by_id[i] for i in ids if i in by_id and not by_id[i].get("g")
+                 and geometry.node_rect(by_id[i])), key=lambda g: (g["x"], g["id"]))
+    clusters: list[list[dict]] = []
+    for g in gs:
+        if clusters and g["x"] - clusters[-1][0]["x"] <= 2 * geometry.GRID:
+            clusters[-1].append(g)
+        else:
+            clusters.append([g])
+    for cl in clusters:
+        counts = collections.Counter(g["x"] for g in cl)
+        target = min(counts, key=lambda x: (-counts[x], x))
+        for g in cl:
+            dx = target - g["x"]
+            if not dx:
+                continue
+            for n in result:
+                if n is g or (geometry._num(n.get("x")) and n.get("g") and g["id"] in geometry._chain(by_id, n["g"])):
+                    n["x"] += dx
+
+
 def _pick_group(groups: list[dict], group: str, flow: str) -> list[dict]:
     """The one group matching an id or a unique case-insensitive name substring."""
     hits = [g for g in groups if g["id"] == group] or \
@@ -468,6 +493,7 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
             _tidy_group(by_id, by_id[gid])
         all_ids = {n["id"] for n in result if n.get("type") == "group" and n.get("z") == cid}
         result = geometry.refit(result, all_ids)
+        _align_group_edges(result, scope)
         by_id = {n["id"]: n for n in result if "id" in n}
         bottoms: dict[str, float] = {}
         for f in geometry.lint(result, cid):

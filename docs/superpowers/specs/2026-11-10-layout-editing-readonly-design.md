@@ -180,7 +180,11 @@ the same call without `x/y/w/h` get them from refit. Algorithm for the unplaced 
 
 **`nr_tidy_layout(flow, group=None, confirm=False)`** — for existing content. For each group in scope
 (all groups of the tab/subflow, or one): lay its direct member nodes out with the column algorithm
-above, keeping the group's top-left anchor; refit. Then move stray nodes (nodes inside a foreign group
+above, keeping the group's top-left anchor; refit. Then align by proximity (2026-11-11): the top-level
+groups in scope are sorted by left edge and clustered (a cluster grows while a group's `x` is within
+40 px of the cluster's first `x`); each cluster takes its most frequent `x` (ties: the smallest), and a
+group that moves shifts all its descendants by the same `dx` (only `x` changes). A call limited to one
+group aligns nothing. Then move stray nodes (nodes inside a foreign group
 box) just outside it. Ungrouped nodes are otherwise not moved.
 
 **`nr_arrange_groups(flow, order="connected", columns=None, confirm=False)`** — repack the top-level

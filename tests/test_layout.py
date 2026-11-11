@@ -1004,8 +1004,8 @@ async def test_tidy_push_leaves_preexisting_group_overlap(settings_auto):
     r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
     assert r["deployed"] is True, r
     got = _by(c)
-    for i in ("P1", "P2", "p1", "p2"):  # the push moves nothing; tidy only re-snaps left edges (<= half a cell)
-        assert got[i]["y"] == old[i]["y"] and abs(got[i]["x"] - old[i]["x"]) <= geometry.GRID // 2
+    for i in ("P1", "P2", "p1", "p2"):  # the push moves nothing; only x changes: re-snap, then alignment (<= 2 cells)
+        assert got[i]["y"] == old[i]["y"] and abs(got[i]["x"] - old[i]["x"]) <= 2 * geometry.GRID
 
 
 def test_push_level_terminates_when_the_rect_cannot_move():
@@ -1105,3 +1105,50 @@ async def test_tidy_column_is_left_aligned(settings_auto):
 def test_place_new_column_is_left_aligned():
     out = layout.place_new([{"id": "tA", "type": "tab"}], _ragged_column("tA"))
     _assert_left_aligned([n for n in out if n["id"] in ("m1", "m2", "m3")])
+
+
+def _xs_flows(xs):
+    """One tab, one single-column group per entry of xs (node x), stacked far apart vertically."""
+    fl = [{"id": "t", "type": "tab", "label": "T"}]
+    for i, x in enumerate(xs):
+        _stack_grp(fl, f"G{i}", [f"n{i}a", f"n{i}b"], x, 100 + i * 400, f"Grp{i}")
+    return fl
+
+
+def _gx(got, i):
+    return got[f"G{i}"]["x"]
+
+
+async def test_tidy_aligns_near_equal_group_left_edges(settings_auto):
+    fl = _xs_flows([109, 109, 129])
+    old = {n["id"]: n for n in fl}
+    assert old["G2"]["x"] - old["G0"]["x"] == 20
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    assert _gx(got, 0) == _gx(got, 1) == _gx(got, 2)
+    assert abs(_gx(got, 0) - old["G0"]["x"]) <= geometry.GRID // 2
+    for i in (0, 1, 2):
+        for m in (f"n{i}a", f"n{i}b"):
+            assert got[m]["x"] - got[f"G{i}"]["x"] == old[m]["x"] - old[f"G{i}"]["x"]
+        assert got[f"G{i}"]["y"] == old[f"G{i}"]["y"]
+    assert not _codes(c._flows, "group-overlap", {n["id"] for n in c._flows})
+    assert not _codes(c._flows, "node-overlap", {n["id"] for n in c._flows})
+
+
+async def test_tidy_alignment_leaves_a_far_group(settings_auto):
+    fl = _xs_flows([109, 129, 309])
+    old = {n["id"]: n for n in fl}
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    assert _gx(got, 0) == _gx(got, 1)  # the near pair aligns; tidy itself re-snaps by < GRID/2
+    assert abs(_gx(got, 2) - old["G2"]["x"]) <= geometry.GRID // 2
+
+
+async def test_tidy_single_group_does_not_align_others(settings_auto):
+    fl = _xs_flows([109, 109, 129])
+    old = {n["id"]: n for n in fl}
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", group="G0", confirm=True)
+    assert _gx(_by(c), 2) == old["G2"]["x"]
