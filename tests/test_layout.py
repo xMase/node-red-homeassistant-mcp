@@ -595,6 +595,24 @@ async def test_decouple_link_out_avoids_ungrouped_node(settings_auto):
     assert not [f for f in geometry.new_findings(fl, c._flows) if f["code"] == "node-overlap"]
 
 
+async def test_decouple_link_out_clears_nested_subgroup(settings_auto):
+    fl = [
+        {"id": "T", "type": "tab"},
+        {"id": "A", "type": "group", "z": "T", "nodes": ["S", "N"]},
+        {"id": "N", "type": "group", "z": "T", "g": "A", "nodes": ["K1", "K2"]},
+        {"id": "B", "type": "group", "z": "T", "nodes": ["T1"]},
+        {"id": "S", "type": "inject", "z": "T", "g": "A", "x": 100, "y": 180, "wires": [["T1"]]},
+        {"id": "K1", "type": "debug", "z": "T", "g": "N", "x": 300, "y": 100, "wires": []},
+        {"id": "K2", "type": "debug", "z": "T", "g": "N", "x": 500, "y": 260, "wires": []},
+        {"id": "T1", "type": "debug", "z": "T", "g": "B", "x": 100, "y": 600, "wires": []},
+    ]
+    for gid in ("N", "A", "B"):
+        _gbox(fl, gid)
+    c, r = await _decouple(fl, settings_auto)
+    assert r["deployed"] is True, r
+    assert geometry.new_findings(fl, c._flows) == []
+
+
 # ---- canvas-safe writes: no rect may start left of / above the canvas origin ----
 def _all_rects(flows, cid):
     return [r for n in flows if n.get("z") == cid and n.get("type") not in ("tab", "subflow")

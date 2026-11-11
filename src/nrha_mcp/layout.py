@@ -486,8 +486,8 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
         raise NRError("no wires between groups to decouple")
 
     def xs(gid):
-        return [m["x"] for i in by_id[gid].get("nodes") or [] if (m := by_id.get(i))
-                and m.get("type") != "group" and geometry._num(m.get("x"))]
+        return [m["x"] for m in result if m.get("type") != "group" and m.get("g")
+                and gid in geometry._chain(by_id, m["g"]) and geometry._num(m.get("x"))]
 
     # A link in sits COL_W left of its group; if that clips at the canvas edge (padded as a group
     # member), move the group's members right instead, so the link in takes their old place.
