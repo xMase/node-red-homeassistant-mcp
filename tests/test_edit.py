@@ -224,6 +224,18 @@ async def test_create_nodes_joins_existing_group(settings_auto, tmp_path):
     assert geometry._inside(geometry.node_rect(posted["n"]), geometry.node_rect(posted["G"]))
 
 
+async def test_create_nodes_cross_tab_group_refused(settings_auto, tmp_path):
+    seed = [{"id": "t", "type": "tab"}, {"id": "u", "type": "tab"},
+            {"id": "G", "type": "group", "z": "t", "nodes": ["a"]},
+            {"id": "a", "type": "function", "z": "t", "g": "G", "x": 100, "y": 100, "wires": []}]
+    client = FakeNRClient(seed)
+    res = await edit.create_nodes(client, BackupStore(str(tmp_path)), settings_auto,
+                                  nodes=[{"id": "n", "type": "function", "z": "u", "g": "G"}], confirm=True)
+    assert res["deployed"] is False and "refused" in res
+    assert any(e["code"] == "bad_g" for e in res["checks"]["validation"])
+    assert client.post_calls == []
+
+
 async def test_create_nodes_config_node_not_placed(fake_client, settings_auto, tmp_path):
     store = BackupStore(str(tmp_path))
     await edit.create_nodes(fake_client, store, settings_auto,

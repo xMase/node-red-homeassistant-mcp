@@ -33,6 +33,28 @@ def test_bad_z():
     assert any(e["code"] == "bad_z" for e in res["errors"])
 
 
+def _bad_g(flows):
+    return {e["node_id"] for e in validate_flows(flows)["errors"] if e["code"] == "bad_g"}
+
+
+def test_bad_g_cross_tab_missing_or_non_group():
+    flows = [_tab("t"), _tab("u"), {"id": "G", "type": "group", "z": "t", "nodes": []},
+             {"id": "x", "type": "function", "z": "u", "g": "G"},
+             {"id": "y", "type": "function", "z": "t", "g": "nope"},
+             {"id": "w", "type": "function", "z": "t", "g": "x"}]
+    assert _bad_g(flows) == {"x", "y", "w"}
+
+
+def test_bad_g_accepts_nested_group_and_subflow_group():
+    flows = [_tab("t"), {"id": "s", "type": "subflow"},
+             {"id": "G", "type": "group", "z": "t", "nodes": []},
+             {"id": "G2", "type": "group", "z": "t", "g": "G", "nodes": []},
+             {"id": "m", "type": "function", "z": "t", "g": "G2"},
+             {"id": "SG", "type": "group", "z": "s", "nodes": []},
+             {"id": "sm", "type": "function", "z": "s", "g": "SG"}]
+    assert _bad_g(flows) == set()
+
+
 def test_missing_type():
     flows = [_tab(), {"id": "n1", "z": "t1"}]
     res = validate_flows(flows)

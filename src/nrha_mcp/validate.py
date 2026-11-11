@@ -91,12 +91,17 @@ def validate_flows(flows, *, focus_ids=None, registered_types=None):
 
     # second pass: per-node checks, on well-formed nodes only (the rest is in `errors` already)
     ok = [n for n in flows if not _bad_fields(n)]
+    group_z = {n["id"]: n.get("z") for n in ok if n["type"] == "group"}
     for n in ok:
         nid, ntype = n["id"], n["type"]
         z = n.get("z")
         if z and z not in container_ids:
             errors.append(_finding("bad_z", nid,
                                    f"Node '{nid}' has z='{z}', not an existing tab/subflow", focus_ids))
+        g = n.get("g")
+        if g and (g not in group_z or group_z[g] != z):
+            errors.append(_finding("bad_g", nid,
+                                   f"Node '{nid}' has g='{g}', not a group on its tab/subflow '{z}'", focus_ids))
         for out in n.get("wires", []) or []:
             for target in out:
                 if target not in ids:
