@@ -359,30 +359,25 @@ def _tidy_group(by_id: dict, g: dict) -> None:
 
 
 def _align_group_edges(result: list[dict], ids: set[str]) -> None:
-    """Give top-level groups whose leftmost node bodies lie within 2 grid cells of their cluster's
-    first one the cluster's most common body x (ties: the smallest); descendants move with their
-    group. Bodies, not boxes: the box also holds node buttons, which the flow JSON does not describe."""
+    """Give top-level groups whose box left edges lie within 2 grid cells of their cluster's first
+    one the cluster's most common x (ties: the smallest), and at least MARGIN from the canvas edge;
+    descendants move with their group."""
     by_id = {n["id"]: n for n in result if "id" in n}
-    left: dict[str, float] = {}  # top-level group id -> left edge of its leftmost descendant node body
-    for n in result:
-        r = geometry.node_rect(n) if n.get("g") and n.get("type") != "group" else None
-        chain = geometry._chain(by_id, n["g"]) if r else []
-        top = chain[-1] if chain else None  # empty chain: `g` names a missing group
-        if top in ids:
-            left[top] = min(left.get(top, r[0]), r[0])
-    gs = sorted((by_id[i] for i in left if not by_id[i].get("g") and geometry.node_rect(by_id[i])),
-                key=lambda g: (left[g["id"]], g["id"]))
+    gs = sorted((by_id[i] for i in ids if i in by_id and not by_id[i].get("g")
+                 and geometry.node_rect(by_id[i])), key=lambda g: (g["x"], g["id"]))
     clusters: list[list[dict]] = []
     for g in gs:
-        if clusters and left[g["id"]] - left[clusters[-1][0]["id"]] <= 2 * geometry.GRID:
+        if clusters and g["x"] - clusters[-1][0]["x"] <= 2 * geometry.GRID:
             clusters[-1].append(g)
         else:
             clusters.append([g])
     for cl in clusters:
-        counts = collections.Counter(left[g["id"]] for g in cl)
+        counts = collections.Counter(g["x"] for g in cl)
         target = min(counts, key=lambda x: (-counts[x], x))
+        if target < MARGIN:  # whole grid cells keep the members' left edges on the grid
+            target += geometry.GRID * math.ceil((MARGIN - target) / geometry.GRID)
         for g in cl:
-            dx = target - left[g["id"]]
+            dx = target - g["x"]
             if not dx:
                 continue
             for n in result:

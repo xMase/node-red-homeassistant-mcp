@@ -231,6 +231,9 @@ async def test_tidy_orders_members_by_wires(settings_propose):
 
 async def test_tidy_keeps_group_top_left(settings_auto):
     fl = _tidy_flows()
+    for n in fl:
+        if "x" in n:
+            n["x"] += 200  # clear of the canvas margin, which would move the group
     c = _client(fl)
     g0 = next(n for n in fl if n["id"] == "G")
     r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
@@ -1120,7 +1123,7 @@ def _gx(got, i):
 
 
 async def test_tidy_aligns_near_equal_group_left_edges(settings_auto):
-    fl = _xs_flows([109, 109, 129])
+    fl = _xs_flows([309, 309, 329])
     old = {n["id"]: n for n in fl}
     assert old["G2"]["x"] - old["G0"]["x"] == 20
     c = _client(fl)
@@ -1136,8 +1139,8 @@ async def test_tidy_aligns_near_equal_group_left_edges(settings_auto):
     assert not _codes(c._flows, "node-overlap", {n["id"] for n in c._flows})
 
 
-async def test_tidy_aligns_node_bodies_not_group_boxes(settings_auto):
-    fl = _xs_flows([109, 129])
+async def test_tidy_aligns_group_boxes_not_node_bodies(settings_auto):
+    fl = _xs_flows([309, 329])
     for n in fl:
         if n["id"] in ("n1a", "n1b"):
             n["type"] = "inject"  # left button: its group box reaches further left than the body
@@ -1145,9 +1148,17 @@ async def test_tidy_aligns_node_bodies_not_group_boxes(settings_auto):
     c = _client(fl)
     await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
     got = _by(c)
-    lefts = {geometry.node_rect(got[m])[0] for m in ("n0a", "n0b", "n1a", "n1b")}
-    assert len(lefts) == 1
-    assert _gx(got, 0) - _gx(got, 1) == geometry.BUTTON_W
+    assert _gx(got, 0) == _gx(got, 1)
+    assert geometry.node_rect(got["n1a"])[0] - geometry.node_rect(got["n0a"])[0] == geometry.BUTTON_W
+
+
+async def test_tidy_alignment_keeps_a_margin_to_the_canvas_edge(settings_auto):
+    fl = _xs_flows([79, 79])  # boxes at x 2, left of the margin
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    assert _gx(got, 0) == _gx(got, 1) >= layout.MARGIN
+    assert all(geometry.node_rect(got[m])[0] % geometry.GRID == 0 for m in ("n0a", "n0b", "n1a", "n1b"))
 
 
 async def test_tidy_alignment_ignores_a_node_of_a_missing_group(settings_auto):
