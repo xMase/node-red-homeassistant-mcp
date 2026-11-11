@@ -1,4 +1,6 @@
 # tests/test_layout.py
+import copy
+
 import pytest
 
 from nrha_mcp import geometry, layout
@@ -470,6 +472,21 @@ async def test_decouple_refs_reciprocal_and_valid(settings_auto):
     c, _ = await _decouple(_dec_flows(), settings_auto)
     res = validate_flows(c._flows)
     assert not [f for f in res["errors"] + res["warnings"] if f["code"].startswith("link_")]
+
+
+async def test_decouple_ids_stable_and_bumped_on_rerun(settings_auto):
+    fl = _dec_flows()
+    assert ([n["id"] for n in layout._decouple(copy.deepcopy(fl), "t", None)]
+            == [n["id"] for n in layout._decouple(copy.deepcopy(fl), "t", None)])  # propose == confirm ids
+    c, _ = await _decouple(fl, settings_auto)
+    by = {n["id"]: n for n in c._flows}
+    c._flows.append({"id": "T3", "type": "debug", "z": "t", "g": "B", "x": 100, "y": 560, "wires": []})
+    by["B"]["nodes"].append("T3")
+    by["S"]["wires"][0].append("T3")  # same port again: seed "out:S:0" now collides with the first link out
+    r = await layout.decouple_groups(c, _Store(), settings_auto, flow="T", confirm=True)
+    assert r["deployed"] is True, r
+    ids = [n["id"] for n in c._flows]
+    assert len(ids) == len(set(ids))
 
 
 async def test_decouple_skips_ungrouped_and_nested(settings_auto):
