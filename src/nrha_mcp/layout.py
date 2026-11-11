@@ -129,9 +129,7 @@ def _block_box(nodes: list[dict], grouped: bool) -> tuple:
 
 def _free_block(block: list[dict], grouped: bool, obstacles: list[tuple]) -> None:
     rel_pos = _relative_positions(block)
-    for n in block:
-        n["_rx"], n["_ry"] = rel_pos[n["id"]]
-    rel = _block_box([{**n, "x": n["_rx"], "y": n["_ry"]} for n in block], grouped)
+    rel = _block_box([{**n, "x": rel_pos[n["id"]][0], "y": rel_pos[n["id"]][1]} for n in block], grouped)
     w, h = rel[2] - rel[0], rel[3] - rel[1]
     if obstacles:
         # origins are clamped so the block stays on the canvas; half a grid cell absorbs the snap
@@ -155,8 +153,8 @@ def _free_block(block: list[dict], grouped: bool, obstacles: list[tuple]) -> Non
     else:
         ox, oy = 100, 100
     for n in block:  # a lone x or y is not a position (node_rect is None): place the node whole
-        n["x"] = _snap(n["_rx"] - rel[0] + ox)
-        n["y"] = _snap(n["_ry"] - rel[1] + oy)
+        n["x"] = _snap(rel_pos[n["id"]][0] - rel[0] + ox)
+        n["y"] = _snap(rel_pos[n["id"]][1] - rel[1] + oy)
 
 
 def _join_group(n: dict, group_rect, taken: list[tuple]) -> bool:
@@ -212,9 +210,6 @@ def place_new(flows: list[dict], new_nodes: list[dict]) -> list[dict]:
         obstacles += placed.get(z, [])
         _free_block(block, bool(g), obstacles)
         placed.setdefault(z, []).append(_block_box(block, bool(g)))
-    for n in out:
-        n.pop("_rx", None)
-        n.pop("_ry", None)
     return out
 
 

@@ -109,6 +109,14 @@ def test_place_new_keeps_given_coords():
     assert "x" in out[0] and "x" not in new[0]
 
 
+def test_place_new_keeps_user_fields():
+    node = {"id": "a", "type": "inject", "z": "t", "_rx": "keep", "_ry": 1, "wires": [[]]}
+    out = layout.place_new([{"id": "t", "type": "tab"}], [node])
+    assert (out[0]["_rx"], out[0]["_ry"]) == ("keep", 1)
+    assert isinstance(out[0]["x"], int) and isinstance(out[0]["y"], int)
+    assert set(out[0]) == set(node) | {"x", "y"}
+
+
 def test_place_new_lone_coordinate_is_placed_whole():
     flows = [{"id": "tA", "type": "tab"},
              {"id": "e", "type": "change", "z": "tA", "x": 200, "y": 100, "wires": [[]]}]
