@@ -194,4 +194,5 @@ async def test_post_flows_uses_nodes_deployment_type():
     c = make_client()
     await c.post_flows([], "r")
     assert route.calls.last.request.headers["Node-RED-Deployment-Type"] == "nodes"
+    assert route.calls.last.request.headers["Node-RED-API-Version"] == "v2"
     await c.close()
