@@ -1136,6 +1136,20 @@ async def test_tidy_aligns_near_equal_group_left_edges(settings_auto):
     assert not _codes(c._flows, "node-overlap", {n["id"] for n in c._flows})
 
 
+async def test_tidy_aligns_node_bodies_not_group_boxes(settings_auto):
+    fl = _xs_flows([109, 129])
+    for n in fl:
+        if n["id"] in ("n1a", "n1b"):
+            n["type"] = "inject"  # left button: its group box reaches further left than the body
+    _gbox(fl, "G1")
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    lefts = {geometry.node_rect(got[m])[0] for m in ("n0a", "n0b", "n1a", "n1b")}
+    assert len(lefts) == 1
+    assert _gx(got, 0) - _gx(got, 1) == geometry.BUTTON_W
+
+
 async def test_tidy_alignment_leaves_a_far_group(settings_auto):
     fl = _xs_flows([109, 129, 309])
     old = {n["id"]: n for n in fl}

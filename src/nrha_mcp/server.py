@@ -252,7 +252,7 @@ async def nr_validate_flow(nodes: list[dict] | None = None) -> str:
 # ---- mutating (confirm-gated) ----
 @mcp.tool()
 async def nr_tidy_layout(flow: str, group: str | None = None, confirm: bool = False) -> str:
-    """Re-lay out nodes inside each group (or one group) left→right by wires, resize group boxes, move stray nodes out of foreign groups, align top-level groups whose left edges are within 40 px to one x; pushes content down if that creates group overlaps. Changes only x/y/w/h. Confirm-gated, backup-first."""
+    """Re-lay out nodes inside each group (or one group) left→right by wires, resize group boxes, move stray nodes out of foreign groups, align top-level groups whose leftmost nodes are within 40 px to one x; pushes content down if that creates group overlaps. Changes only x/y/w/h. Confirm-gated, backup-first."""
     return await _wrap(lambda: layout.tidy_layout(client, store, settings, flow=flow, group=group, confirm=confirm))
 
 
