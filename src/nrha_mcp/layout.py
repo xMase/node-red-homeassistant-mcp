@@ -474,7 +474,7 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
         if s.get("z") != cid:
             continue
         for p, port in enumerate(s.get("wires") or []):
-            for tid in port or []:
+            for tid in dict.fromkeys(port or []):
                 t = by_id.get(tid)
                 if t and crosses(s, t):
                     outs.setdefault((s["id"], p), []).append(t)

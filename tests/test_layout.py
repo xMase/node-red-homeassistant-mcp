@@ -526,6 +526,19 @@ async def test_decouple_one_link_out_per_port(settings_auto):
     assert o["x"] == 100 + layout.COL_W and o["y"] == 100 and o["name"] == "→ one, debug"
 
 
+async def test_decouple_duplicate_target_in_port_links_once(settings_auto):
+    fl = _dec_flows()
+    next(n for n in fl if n["id"] == "S")["wires"] = [["T1", "T1"]]
+    c, r = await _decouple(fl, settings_auto)
+    assert r["deployed"] is True, r
+    by_id = {n["id"]: n for n in c._flows}
+    (o,) = [n for n in c._flows if n["type"] == "link out"]
+    (i,) = [n for n in c._flows if n["type"] == "link in"]
+    assert o["links"] == [i["id"]] and i["links"] == [o["id"]]
+    assert by_id["S"]["wires"] == [[o["id"]]]
+    assert o["name"] == "→ one" and i["name"] == "inject →"
+
+
 async def test_decouple_refs_reciprocal_and_valid(settings_auto):
     from nrha_mcp.validate import validate_flows
     c, _ = await _decouple(_dec_flows(), settings_auto)
