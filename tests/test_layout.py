@@ -1150,6 +1150,15 @@ async def test_tidy_aligns_node_bodies_not_group_boxes(settings_auto):
     assert _gx(got, 0) - _gx(got, 1) == geometry.BUTTON_W
 
 
+async def test_tidy_alignment_ignores_a_node_of_a_missing_group(settings_auto):
+    fl = _xs_flows([109, 129])
+    fl.append({"id": "orphan", "type": "debug", "z": "t", "g": "missing", "x": 900, "y": 100, "wires": []})
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    assert _gx(got, 0) == _gx(got, 1)
+
+
 async def test_tidy_alignment_leaves_a_far_group(settings_auto):
     fl = _xs_flows([109, 129, 309])
     old = {n["id"]: n for n in fl}

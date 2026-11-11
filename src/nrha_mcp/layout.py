@@ -366,7 +366,8 @@ def _align_group_edges(result: list[dict], ids: set[str]) -> None:
     left: dict[str, float] = {}  # top-level group id -> left edge of its leftmost descendant node body
     for n in result:
         r = geometry.node_rect(n) if n.get("g") and n.get("type") != "group" else None
-        top = geometry._chain(by_id, n["g"])[-1] if r else None
+        chain = geometry._chain(by_id, n["g"]) if r else []
+        top = chain[-1] if chain else None  # empty chain: `g` names a missing group
         if top in ids:
             left[top] = min(left.get(top, r[0]), r[0])
     gs = sorted((by_id[i] for i in left if not by_id[i].get("g") and geometry.node_rect(by_id[i])),
