@@ -262,7 +262,8 @@ async def test_tidy_skips_nested_parent(settings_propose):
     assert r["skipped_nested_parents"] == ["P"]
     ch = r["preview"]["changed"]
     assert "a" in ch and "x" in ch["a"]  # child group was tidied
-    assert "P" not in ch or set(ch["P"]) <= {"x", "y", "w", "h"}
+    assert "refused" not in r, r  # tidy of a nested child must pass the gate (no dead-lock)
+    assert ch["P"]["w"]["after"] > ch["P"]["w"]["before"]  # parent refit around its wider child
 
 
 async def test_tidy_nested_siblings_growth_repacks(settings_auto):
