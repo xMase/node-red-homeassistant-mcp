@@ -117,6 +117,22 @@ def test_lint_nested_not_overlap():
     assert lint(fl) == []
 
 
+def test_lint_nested_three_levels_clean():
+    fl = [
+        _grp("a", 0, 0, 400, 400, ["b"]),
+        _grp("b", 10, 10, 300, 300, ["c"], g="a"),
+        _grp("c", 20, 20, 100, 100, ["n"], g="b"),
+        _fn("n", 70, 70, g="c"),
+    ]
+    assert lint(fl) == []
+
+
+def test_lint_group_cycle_terminates():
+    # a g cycle passes validate.malformed, so _chain's guard is all that keeps the deploy gate from hanging
+    fl = [_grp("a", 0, 0, 100, 100, g="b"), _grp("b", 50, 50, 100, 100, g="a")]
+    assert lint(fl) == []
+
+
 def test_lint_group_escape():
     fl = [_grp("a", 0, 0, 100, 100, ["n"]), _fn("n", 90, 50, g="a")]
     out = lint(fl)
