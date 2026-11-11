@@ -1,5 +1,7 @@
 import pytest
 
+import copy
+
 from nrha_mcp import edit, layout, subflow_edit
 from nrha_mcp.client import NRError
 from tests.conftest import FakeNRClient
@@ -200,20 +202,19 @@ async def test_commit_gate_false_skips_refit_and_gate(settings_auto):
 
 async def test_commit_conflict_retry_reruns_gate(settings_auto):
     base = [_tab(), _grp("A", [], 100, 100, 200, 200), _grp("B", [], 600, 100, 200, 200)]
-    # After the conflict, fresh flows have B already at x=1000; rebuild sets x from a
-    # live read of A so the proposal only overlaps on the retry.
+    # The first post raises a conflict and swaps in fresh flows (same groups plus node m).
+    # rebuild moves B to x=1000 on its first call (no overlap) and to x=150 on the re-run
+    # (overlaps A), so only the retry's gate can refuse.
     fresh = [_tab(), _grp("A", [], 100, 100, 200, 200), _grp("B", [], 600, 100, 200, 200),
              _n("m", 1, 1)]
 
     class Conflicting(FakeNRClient):
         async def post_flows(self, flows, rev):
             self.post_calls.append((flows, rev))
-            self._flows = copy_fresh()
+            self._flows = copy.deepcopy(fresh)
             self._rev = "r1"
             raise NRConflictError("rev mismatch")
 
-    import copy
-    copy_fresh = lambda: copy.deepcopy(fresh)  # noqa: E731
     client = Conflicting(base)
     calls = []
 
