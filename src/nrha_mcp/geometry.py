@@ -5,6 +5,7 @@ Node-RED editor (view.js, group.js).
 """
 import copy
 import math
+import re
 
 GRID = 20
 NODE_W = 100
@@ -50,7 +51,7 @@ def node_size(node: dict) -> tuple[int, int]:
     if node.get("l") is False or ("l" not in node and ntype in _LINK_TYPES):
         return (30, max(30, outputs * 15))
     label = node.get("name") or ntype or ""
-    lines = str(label).split("\n")
+    lines = re.split(r"(?<!\\)\\n ", str(label))  # the editor breaks a label only at a literal backslash-n-space
     label_w = max(text_width(line) for line in lines)
     extra = 50 + (7 if ntype not in SOURCE_TYPES else 0)
     w = max(NODE_W, GRID * math.ceil((label_w + extra) / GRID))

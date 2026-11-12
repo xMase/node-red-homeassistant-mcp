@@ -189,3 +189,11 @@ def test_new_findings_only_new():
     after = before + [_fn("c", 100, 110)]
     out = new_findings(before, after)
     assert {tuple(f["ids"]) for f in out} == {("a", "c"), ("b", "c")}
+
+
+def test_node_size_breaks_a_label_only_where_the_editor_does():
+    # the editor splits on a literal backslash-n-space (red.js convertLineBreakCharacter); a real newline stays one line
+    one, two = node_size({"type": "comment", "name": "a"}), node_size({"type": "comment", "name": "a\\n b"})
+    assert two[1] > one[1]
+    assert node_size({"type": "comment", "name": "a\nb"})[1] == one[1]
+    assert node_size({"type": "comment", "name": "a\\\\n b"})[1] == one[1]  # escaped: no break
