@@ -980,6 +980,25 @@ async def test_tidy_growth_pushes_neighbour_down_only(settings_auto):
     assert got["G"]["y"] < got["H"]["y"]
 
 
+
+async def test_tidy_growth_leaves_a_side_neighbour_that_never_collided(settings_auto):
+    # A grows into C below it; B sits beside A, nearer than GUTTER, before and after: only C moves
+    fl = [{"id": "t", "type": "tab", "label": "T"}]
+    for gid, members in (("A", [("a1", 200, 100), ("a2", 200, 140), ("a3", 200, 180)]),
+                         ("B", [(f"b{i}", 390, y) for i, y in enumerate((100, 180, 260, 340))]),
+                         ("C", [("c1", 200, 280)])):
+        fl.append({"id": gid, "type": "group", "z": "t", "nodes": [m for m, _, _ in members]})
+        fl += [{"id": m, "type": "function", "z": "t", "g": gid, "x": x, "y": y, "wires": [[]]} for m, x, y in members]
+    for g in ("A", "B", "C"):
+        _gbox(fl, g)
+    assert not geometry.lint(fl, "t")
+    old = {n["id"]: n for n in fl}
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    assert got["C"]["y"] > old["C"]["y"]
+    assert got["B"]["y"] == old["B"]["y"]
+
 async def test_tidy_push_moves_ungrouped_node_below_only(settings_auto):
     fl = _push_flows()
     h = next(n for n in fl if n["id"] == "H")

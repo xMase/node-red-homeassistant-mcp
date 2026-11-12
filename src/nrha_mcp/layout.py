@@ -415,6 +415,9 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
     def near(a, b, gap):
         return geometry._overlap((a[0] - gap, a[1] - gap, a[2] + gap, a[3] + gap), b)
 
+    def depth(a, b):  # penetration: the smaller intersection, so a side-by-side pair does not deepen as one grows taller
+        return min(min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1]))
+
     placed: list[dict] = []
     for n in items:
         both_groups = lambda o: n["type"] == "group" and o["type"] == "group"  # noqa: E731
@@ -423,12 +426,10 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
             for o in placed:
                 gap = GUTTER if both_groups(o) else geometry.GRID
                 rn, ro, bn, bo = rect(n), rect(o), old.get(n["id"]), old.get(o["id"])
-                depth = min(rn[3], ro[3]) - max(rn[1], ro[1])
-
                 def worse(g):  # the pair is within `g` now and was not, or has got deeper
                     # one grid cell of slack: refit can grow a stored box by a few px without any real change
-                    return near(rn, ro, g) and not (bn and bo and near(bn, bo, g) and depth <= min(bn[3], bo[3])
-                                                    - max(bn[1], bo[1]) + geometry.GRID)
+                    return near(rn, ro, g) and not (bn and bo and near(bn, bo, g)
+                                                    and depth(rn, ro) <= depth(bn, bo) + geometry.GRID)
 
                 if worse(0) or worse(gap):
                     hits.append((ro[3] + gap, rn[1]))
