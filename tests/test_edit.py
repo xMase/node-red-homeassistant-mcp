@@ -310,3 +310,27 @@ async def test_delete_group_moves_surviving_subgroup_to_ancestor(settings_auto, 
     assert got["S"]["g"] == got["n2"]["g"] == "G"
     assert sorted(got["G"]["nodes"]) == ["S", "n2"]
     assert got["n1"]["g"] == "S" and got["S"]["nodes"] == ["n1"]
+
+
+async def test_create_nodes_joins_a_group_whose_nodes_is_null(settings_auto, tmp_path):
+    seed = [{"id": "t", "type": "tab", "label": "T"},
+            {"id": "G", "type": "group", "z": "t", "nodes": None, "x": 0, "y": 0, "w": 400, "h": 200}]
+    client = FakeNRClient(seed)
+    res = await edit.create_nodes(client, BackupStore(str(tmp_path)), settings_auto,
+                                  nodes=[{"id": "n", "type": "function", "z": "t", "g": "G"}], confirm=True)
+    assert res["deployed"] is True, res
+    assert {n["id"]: n for n in client._flows}["G"]["nodes"] == ["n"]
+
+
+async def test_delete_nested_group_reparents_into_an_ancestor_whose_nodes_is_null(settings_auto, tmp_path):
+    flows = [{"id": "t", "type": "tab"},
+             {"id": "G", "type": "group", "z": "t", "nodes": None},
+             {"id": "P", "type": "group", "z": "t", "g": "G", "nodes": ["n1"]},
+             {"id": "n1", "type": "debug", "z": "t", "g": "P", "wires": []},
+             {"id": "w", "type": "debug", "z": "t", "wires": None},
+             {"id": "li", "type": "link in", "z": "t", "links": None, "wires": [[]]}]
+    c = FakeNRClient(flows=flows)
+    res = await edit.delete_nodes(c, BackupStore(str(tmp_path)), settings_auto, node_ids=["P"], confirm=True)
+    assert res["deployed"] is True, res
+    got = {n["id"]: n for n in c._flows}
+    assert got["n1"]["g"] == "G" and got["G"]["nodes"] == ["n1"]

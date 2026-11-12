@@ -1186,3 +1186,27 @@ async def test_tidy_single_group_does_not_align_others(settings_auto):
     c = _client(fl)
     await layout.tidy_layout(c, _Store(), settings_auto, flow="T", group="G0", confirm=True)
     assert _gx(_by(c), 2) == old["G2"]["x"]
+
+
+async def test_tidy_alignment_keeps_nodes_on_the_grid_for_a_parent_and_a_leaf_group(settings_auto):
+    # a parent box sits 6 px left of a leaf box (8 vs 14 mod 20): aligning the boxes exactly would move nodes off grid
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "A", "type": "group", "z": "t", "nodes": ["a1", "a2"]},
+          {"id": "P", "type": "group", "z": "t", "nodes": ["C"]},
+          {"id": "C", "type": "group", "z": "t", "g": "P", "nodes": ["c1"]},
+          {"id": "a1", "type": "function", "z": "t", "g": "A", "x": 200, "y": 100, "wires": [["a2"]]},
+          {"id": "a2", "type": "function", "z": "t", "g": "A", "x": 400, "y": 100, "wires": []},
+          {"id": "c1", "type": "function", "z": "t", "g": "C", "x": 200, "y": 400, "wires": []}]
+    for g in ("A", "C", "P"):
+        _gbox(fl, g)
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    assert all(geometry.node_rect(got[m])[0] % geometry.GRID == 0 for m in ("a1", "a2", "c1"))
+
+
+async def test_decouple_with_a_group_whose_nodes_is_null(settings_auto):
+    fl = _dec_flows()
+    next(n for n in fl if n["id"] == "A")["nodes"] = None  # members still carry g="A"
+    c, r = await _decouple(fl, settings_auto)
+    assert "error" not in r, r

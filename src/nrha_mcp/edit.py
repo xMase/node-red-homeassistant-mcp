@@ -106,8 +106,8 @@ async def create_nodes(client, store, settings, *, nodes, confirm=False, descrip
         for n in out[len(flows):]:
             # keep g and nodes in agreement: a node joining an existing group must be in its nodes list
             grp = by_id.get(n.get("g"))
-            if grp and grp.get("type") == "group" and n["id"] not in grp.get("nodes", []):
-                grp.setdefault("nodes", []).append(n["id"])
+            if grp and grp.get("type") == "group" and n["id"] not in (grp.get("nodes") or []):
+                grp["nodes"] = (grp.get("nodes") or []) + [n["id"]]  # `or`: malformed() lets a null list through
         return out
 
     summary = description or f"create {len(nodes)} node(s): {[n['id'] for n in nodes]}"
@@ -150,15 +150,15 @@ async def delete_nodes(client, store, settings, *, node_ids, confirm=False, desc
             if f.get("g") in gone or ("g" in f and f["g"] is None):
                 f.pop("g")
             if f.get("g") != orig_g and f.get("g") in groups:  # keep g and nodes in agreement
-                members = groups[f["g"]].setdefault("nodes", [])
+                members = groups[f["g"]]["nodes"] = groups[f["g"]].get("nodes") or []
                 if f["id"] not in members:
                     members.append(f["id"])
             if "links" in f:
-                f["links"] = [nid for nid in f["links"] if nid not in ids]
+                f["links"] = [nid for nid in f["links"] or [] if nid not in ids]
             if f.get("type") == "group" and "nodes" in f:
-                f["nodes"] = [nid for nid in f["nodes"] if nid not in ids]
+                f["nodes"] = [nid for nid in f["nodes"] or [] if nid not in ids]
             if "wires" in f:
-                f["wires"] = [[w for w in out if w not in ids] for out in f["wires"]]
+                f["wires"] = [[w for w in out if w not in ids] for out in f["wires"] or []]
         return new
 
     summary = description or f"delete {len(node_ids)} node(s): {node_ids}"

@@ -361,6 +361,7 @@ def _tidy_group(by_id: dict, g: dict) -> None:
 def _align_group_edges(result: list[dict], ids: set[str]) -> None:
     """Give top-level groups whose box left edges lie within 2 grid cells of their cluster's first
     one the cluster's most common x (ties: the smallest), and at least MARGIN from the canvas edge;
+    a box whose x differs from that target by less than a grid cell stays up to GRID - 1 px right of it;
     descendants move with their group."""
     by_id = {n["id"]: n for n in result if "id" in n}
     gs = sorted((by_id[i] for i in ids if i in by_id and not by_id[i].get("g")
@@ -377,7 +378,8 @@ def _align_group_edges(result: list[dict], ids: set[str]) -> None:
         if target < MARGIN:  # whole grid cells keep the members' left edges on the grid
             target += geometry.GRID * math.ceil((MARGIN - target) / geometry.GRID)
         for g in cl:
-            dx = target - g["x"]
+            # whole grid cells keep members on the grid; rounding up keeps every box at or right of target
+            dx = geometry.GRID * math.ceil((target - g["x"]) / geometry.GRID)
             if not dx:
                 continue
             for n in result:
@@ -628,7 +630,8 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
             _settle_below(n, taken)
             taken.append(geometry.node_rect(n))
     for n in new:
-        by_id[n["g"]].setdefault("nodes", []).append(n["id"])
+        grp = by_id[n["g"]]
+        grp["nodes"] = (grp.get("nodes") or []) + [n["id"]]  # `or`: malformed() lets a null list through
     result += new
     return geometry.refit(result, {n["g"] for n in new})
 
