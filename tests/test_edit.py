@@ -334,3 +334,19 @@ async def test_delete_nested_group_reparents_into_an_ancestor_whose_nodes_is_nul
     assert res["deployed"] is True, res
     got = {n["id"]: n for n in c._flows}
     assert got["n1"]["g"] == "G" and got["G"]["nodes"] == ["n1"]
+
+
+async def test_create_nodes_wide_node_joins_inside_the_group_box(settings_auto, tmp_path):
+    from nrha_mcp import geometry
+    seed = [{"id": "t", "type": "tab", "label": "T"},
+            {"id": "G", "type": "group", "z": "t", "nodes": ["a", "b"]},
+            {"id": "a", "type": "function", "z": "t", "g": "G", "x": 200, "y": 300, "wires": []},
+            {"id": "b", "type": "function", "z": "t", "g": "G", "x": 800, "y": 100, "wires": []}]
+    seed = geometry.refit(seed, {"G"})  # the top-left corner is free: a centre-only check spills left
+    box = geometry.node_rect(next(n for n in seed if n["id"] == "G"))
+    client = FakeNRClient(seed)
+    await edit.create_nodes(client, BackupStore(str(tmp_path)), settings_auto,
+                            nodes=[{"id": "c", "type": "comment", "z": "t", "g": "G", "name": "w" * 40}], confirm=True)
+    posted = {n["id"]: n for n in client.post_calls[-1][0]}
+    assert geometry._inside(geometry.node_rect(posted["c"]), box)  # whole node, not only its centre
+    assert geometry.node_rect(posted["G"]) == box

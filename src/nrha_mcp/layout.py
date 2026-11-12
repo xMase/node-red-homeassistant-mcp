@@ -168,10 +168,10 @@ def _join_group(n: dict, group_rect, taken: list[tuple]) -> bool:
            group_rect[2] - geometry.GROUP_PAD, group_rect[3] - geometry.GROUP_PAD)
     w, h = geometry.node_size(n)
     g = geometry.GRID
-    y = math.ceil(ins[1] / g) * g
-    while y <= ins[3]:
-        x = math.ceil(ins[0] / g) * g
-        while x <= ins[2]:
+    y = math.ceil((ins[1] + h / 2) / g) * g  # the whole node inside the box, not only its centre
+    while y + h / 2 <= ins[3]:
+        x = math.ceil((ins[0] + w / 2) / g) * g
+        while x + w / 2 <= ins[2]:
             r = (x - w / 2 - g, y - h / 2 - g, x + w / 2 + g, y + h / 2 + g)
             if not any(geometry._overlap(r, t) for t in taken):
                 n["x"], n["y"] = x, y
