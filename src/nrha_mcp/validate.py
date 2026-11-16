@@ -29,6 +29,13 @@ def _str_id(n):
     return nid if isinstance(nid, str) and nid else None
 
 
+def _port_ok(p) -> bool:
+    if not isinstance(p, dict):
+        return False
+    w = p.get("wires")
+    return w is None or (isinstance(w, list) and all(isinstance(x, dict) and isinstance(x.get("id"), str) for x in w))
+
+
 def _bad_fields(n) -> list[tuple[str, str]]:
     """(code, message) for each required or typed field that code downstream reads as typed."""
     if not isinstance(n, dict):
@@ -47,6 +54,13 @@ def _bad_fields(n) -> list[tuple[str, str]]:
     for k, types in (("links", ("link out", "link in", "link call")), ("nodes", ("group",))):
         if n.get("type") in types and n.get(k) is not None and not _ids(n[k]):
             bad.append(("bad_field_type", f"Node '{nid}': '{k}' must be a list of node ids"))
+    if n.get("type") == "subflow":
+        for k in ("in", "out", "status"):
+            v = n.get(k)
+            ports = [v] if k == "status" else v
+            if v is not None and not (isinstance(ports, list) and all(_port_ok(p) for p in ports)):
+                what = "a port object" if k == "status" else "a list of port objects"
+                bad.append(("bad_field_type", f"Node '{nid}': '{k}' must be {what} whose wires list node ids"))
     return bad
 
 
@@ -77,7 +91,12 @@ def _check_links(flows, ids, errors, warnings, focus_ids):
 
 # shortcut: editor's hasUsers:false types, add one when a new palette type is wrongly flagged
 _NO_USERS_TYPES = {"tab", "subflow", "group", "ui_base", "global-config"}
-_DYNAMIC_READ = re.compile(r"""\b(flow|global)\.(get\(\s*[^'"\s)]|keys\()""")
+_LITERAL_GET = re.compile(r"""\b(?:flow|global)\.get\(\s*(?:'[^'\\`]*'|"[^"\\`]*")\s*(?=[,)])""")
+_CTX_SET = re.compile(r"\b(?:flow|global)\.set\(")
+_JSONATA_LITERAL = re.compile(r"""\$(?:flow|global)Context\(\s*(?:'[^'\\`]*'|"[^"\\`]*")\s*(?=[,)])""")
+_STORE_PREFIX = re.compile(r"^#:\([^)]*\)::")
+_IDENT = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
+_WORD = re.compile(r"[A-Za-z0-9_$]+")
 
 
 def _strings(v):
@@ -104,35 +123,55 @@ def _written_keys(n):
     return [k for k in out if k[1]]
 
 
+def _base_name(key):
+    """The context variable a key writes into, or None when the key format is not recognized."""
+    base = re.split(r"[.\[]", _STORE_PREFIX.sub("", key), maxsplit=1)[0]
+    return base if _IDENT.match(base) else None
+
+
+def _dynamic_scopes(n):
+    """Context scopes ('flow' / 'global') this node may read in a way a key search cannot see."""
+    scopes = set()
+    if n["type"] == "function":
+        for f in ("func", "initialize", "finalize"):
+            code = n.get(f)
+            if isinstance(code, str):
+                rest = _CTX_SET.sub("", _LITERAL_GET.sub("", code))
+                scopes.update(sc for sc in ("flow", "global") if re.search(rf"\b{sc}\b", rest))
+    for t in _strings(n):
+        rest = _JSONATA_LITERAL.sub("", t)
+        scopes.update(sc for sc in ("flow", "global") if f"${sc}Context" in rest)
+    return scopes
+
+
+def _port_ids(ports):
+    return {w["id"] for p in ports for w in (p.get("wires") or [])}
+
+
 def _check_unused(ok, warnings, focus_ids):
     """Heuristic unused-node warnings; message prefix `certain:` / `verify:` carries the certainty."""
     inputs, fed_out, link_targets, dyn_call = set(), set(), set(), False
     for n in ok:
         for out in n.get("wires") or []:
             inputs.update(out)
-        for p in n.get("in") or []:
-            inputs.update(w["id"] for w in (p.get("wires") or []) if isinstance(w, dict) and "id" in w)
         if n["type"] == "subflow":
-            for p in (n.get("out") or []) + ([n["status"]] if isinstance(n.get("status"), dict) else []):
-                fed_out.update(w["id"] for w in (p.get("wires") or []) if isinstance(w, dict) and "id" in w)
+            inputs |= _port_ids(n.get("in") or [])
+            fed_out |= _port_ids((n.get("out") or []) + ([n["status"]] if n.get("status") else []))
         if n["type"] in ("link out", "link call"):
             link_targets.update(n.get("links") or [])
         if n["type"] == "link call" and n.get("linkType") == "dynamic":
             dyn_call = True
-    texts = {n["id"]: json.dumps(n) for n in ok}
-    holders = {}  # string value -> ids of nodes holding it
+    holders = {}  # word / string value -> ids of nodes holding it
+    dyn = []  # (id, z, scopes) of nodes that may read context dynamically
     for n in ok:
-        for s in set(_strings(n)):
-            holders.setdefault(s, set()).add(n["id"])
+        for t in _strings(n):
+            for w in {t, *_WORD.findall(t)}:
+                holders.setdefault(w, set()).add(n["id"])
+        if (sc := _dynamic_scopes(n)):
+            dyn.append((n["id"], n.get("z"), sc))
 
     def has_output(n):
         return n["id"] in fed_out or any(n.get("wires") or [])
-
-    def dyn_readers(scope, z):
-        return sorted(r["id"] for r in ok if r["type"] == "function"
-                      and (scope == "global" or r.get("z") == z)
-                      and any(m.group(1) == scope for f in (r.get("func"), r.get("initialize")) if isinstance(f, str)
-                              for m in _DYNAMIC_READ.finditer(f)))
 
     for n in ok:
         nid, ntype = n["id"], n["type"]
@@ -148,14 +187,19 @@ def _check_unused(ok, warnings, focus_ids):
         flagged = False
         keys = _written_keys(n)
         if keys and not has_output(n):
-            unread = [(sc, k) for sc, k in keys
-                      if not any(re.search(rf"\b{re.escape(k)}\b", t) for i, t in texts.items() if i != nid)]
-            if len(unread) == len(keys):
-                readers = sorted({r for sc, _ in keys for r in dyn_readers(sc, n.get("z")) if r != nid})
+            bases = [(sc, k, _base_name(k)) for sc, k in keys]
+            known = [b for _, _, b in bases if b]
+            if not any(holders.get(b, set()) - {nid} for b in known):
+                readers = sorted({i for sc, _, _ in bases for i, z, scopes in dyn
+                                  if i != nid and sc in scopes and (sc == "global" or z == n.get("z"))})
                 names = ", ".join(sorted({k for _, k in keys}))
-                msg = (f"verify: writes context key(s) {names} that no literal read uses; dynamic reader(s) "
-                       f"{', '.join(readers)} may read them" if readers
-                       else f"certain: writes context key(s) {names} that no other node reads, and has no output")
+                if len(known) < len(bases):
+                    msg = f"verify: writes context key(s) {names}; context key format not recognized"
+                elif readers:
+                    msg = (f"verify: writes context key(s) {names} that no literal read uses; dynamic reader(s) "
+                           f"{', '.join(readers)} may read them")
+                else:
+                    msg = f"certain: writes context key(s) {names} that no other node reads, and has no output"
                 warnings.append(_finding("unused_context_write", nid, msg, focus_ids))
                 flagged = True
         if (not flagged and "wires" in n and ntype not in ("comment", "link in")

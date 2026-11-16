@@ -306,3 +306,45 @@ def test_unused_is_warning_only():
     res = validate_flows([_tab(), _writer()])
     assert res["valid"] is True
     assert any(w["code"] == "unused_context_write" for w in res["warnings"])
+
+
+def _reader(code, id="f", z="t1", field="func"):
+    return [_n(id, "function", z=z, wires=[[]], **{field: code}), _n("i" + id, "inject", z=z, wires=[[id]])]
+
+
+def test_context_key_base_name():
+    assert ("unused_context_write", "s1") not in _unused([_tab(), _writer(key="obj.x"), *_reader("return flow.get('obj').x")])
+    assert ("unused_context_write", "s1") not in _unused(
+        [_tab(), _writer(key="#:(file)::k3"), *_reader("return flow.get('k3','file')")])
+    assert _unused([_tab(), _writer(key="#:(file)::k4")])[("unused_context_write", "s1")].startswith("certain:")
+    msg = _unused([_tab(), _writer(key="a-b")])[("unused_context_write", "s1")]
+    assert msg.startswith("verify:") and "context key format not recognized" in msg
+
+
+def test_subflow_port_shapes_are_checked():
+    n = _n("n1", "function", wires=[[]])
+    res = validate_flows([_tab(), {**n, "in": "abc"}])
+    assert not [e for e in res["errors"] if "'in'" in e["message"]]
+    res = validate_flows([_tab(), {"id": "sf", "type": "subflow", "out": {"x": 1}}])
+    assert any(e["code"] == "bad_field_type" and e["node_id"] == "sf" for e in res["errors"])
+
+
+def test_dynamic_reader_forms_are_verify():
+    for code in ("return flow.get('p_' + n)", "const f = flow; return f.get(k)",
+                 "return flow['get'](k)", "return flow.get('\\x70_k')"):
+        msg = _unused([_tab(), _writer(), *_reader(code)])[("unused_context_write", "s1")]
+        assert msg.startswith("verify:") and "f" in msg, code
+    msg = _unused([_tab(), _writer(), *_reader("flow.set('z', 1)", field="finalize")])[("unused_context_write", "s1")]
+    assert msg.startswith("certain:")
+    msg = _unused([_tab(), _writer(), *_reader("return flow.get(K)", field="finalize")])[("unused_context_write", "s1")]
+    assert msg.startswith("verify:")
+    ch = _n("ch", "change", rules=[{"t": "set", "p": "x", "pt": "msg", "to": "$flowContext(msg.k)"}], wires=[[]])
+    msg = _unused([_tab(), _writer(), ch, _n("i", "inject", wires=[["ch"]])])[("unused_context_write", "s1")]
+    assert msg.startswith("verify:") and "ch" in msg
+
+
+def test_unused_skips_disabled_nodes():
+    li = {"id": "li", "type": "link in", "z": "t1", "x": 0, "y": 0, "links": [], "wires": [[]], "d": True}
+    assert not _unused([_tab(), li])
+    assert not _unused([_tab(), {"id": "c1", "type": "mqtt-broker", "d": True}])
+    assert not _unused([_tab(), {**_writer(), "d": True}])
