@@ -54,6 +54,8 @@ def _bad_fields(n) -> list[tuple[str, str]]:
     for k, types in (("links", ("link out", "link in", "link call")), ("nodes", ("group",))):
         if n.get("type") in types and n.get(k) is not None and not _ids(n[k]):
             bad.append(("bad_field_type", f"Node '{nid}': '{k}' must be a list of node ids"))
+    bad += [("bad_field_type", f"Node '{nid}': '{k}' must be a list")
+            for k in ("rules", "outputProperties") if n.get(k) is not None and not isinstance(n[k], list)]
     if n.get("type") == "subflow":
         for k in ("in", "out", "status"):
             v = n.get(k)

@@ -333,8 +333,8 @@ def test_dynamic_reader_forms_are_verify():
     for code in ("return flow.get('p_' + n)", "const f = flow; return f.get(k)",
                  "return flow['get'](k)", "return flow.get('\\x70_k')"):
         msg = _unused([_tab(), _writer(), *_reader(code)])[("unused_context_write", "s1")]
-        assert msg.startswith("verify:") and "f" in msg, code
-    msg = _unused([_tab(), _writer(), *_reader("flow.set('z', 1)", field="finalize")])[("unused_context_write", "s1")]
+        assert msg.startswith("verify:") and "dynamic reader(s) f " in msg, code
+    msg = _unused([_tab(), _writer(), *_reader("flow.get('other'); flow.set('z', 1)", field="finalize")])[("unused_context_write", "s1")]
     assert msg.startswith("certain:")
     msg = _unused([_tab(), _writer(), *_reader("return flow.get(K)", field="finalize")])[("unused_context_write", "s1")]
     assert msg.startswith("verify:")
@@ -348,3 +348,10 @@ def test_unused_skips_disabled_nodes():
     assert not _unused([_tab(), li])
     assert not _unused([_tab(), {"id": "c1", "type": "mqtt-broker", "d": True}])
     assert not _unused([_tab(), {**_writer(), "d": True}])
+
+
+def test_rules_and_output_properties_must_be_lists():
+    ch = _n("ch", "change", rules=5, wires=[[]])
+    w = {**_writer(), "outputProperties": 5}
+    res = validate_flows([_tab(), ch, w])
+    assert {e["node_id"] for e in res["errors"] if e["code"] == "bad_field_type"} == {"ch", "s1"}
