@@ -5,6 +5,9 @@ unambiguous breakages) and warnings (heuristic). See
 docs/superpowers/specs/2026-05-26-validate-flow-design.md.
 """
 
+import json
+import re
+
 _CONTAINER_TYPES = {"tab", "subflow"}        # valid targets for a node's `z`
 _STRUCTURAL_TYPES = {"tab", "subflow", "group"}  # not real node "sets" -> skip type check
 
@@ -72,6 +75,97 @@ def _check_links(flows, ids, errors, warnings, focus_ids):
                                              focus_ids))
 
 
+# shortcut: editor's hasUsers:false types, add one when a new palette type is wrongly flagged
+_NO_USERS_TYPES = {"tab", "subflow", "group", "ui_base", "global-config"}
+_DYNAMIC_READ = re.compile(r"""\b(flow|global)\.(get\(\s*[^'"\s)]|keys\()""")
+
+
+def _strings(v):
+    if isinstance(v, str):
+        yield v
+    elif isinstance(v, dict):
+        for x in v.values():
+            yield from _strings(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from _strings(x)
+
+
+def _written_keys(n):
+    """(scope, key) pairs a node writes to flow/global context."""
+    out = []
+    for p in n.get("outputProperties") or []:
+        if isinstance(p, dict) and p.get("propertyType") in ("flow", "global") and isinstance(p.get("property"), str):
+            out.append((p["propertyType"], p["property"]))
+    for r in n.get("rules") or []:
+        if (isinstance(r, dict) and r.get("t") == "set" and r.get("pt") in ("flow", "global")
+                and isinstance(r.get("p"), str)):
+            out.append((r["pt"], r["p"]))
+    return [k for k in out if k[1]]
+
+
+def _check_unused(ok, warnings, focus_ids):
+    """Heuristic unused-node warnings; message prefix `certain:` / `verify:` carries the certainty."""
+    inputs, fed_out, link_targets, dyn_call = set(), set(), set(), False
+    for n in ok:
+        for out in n.get("wires") or []:
+            inputs.update(out)
+        for p in n.get("in") or []:
+            inputs.update(w["id"] for w in (p.get("wires") or []) if isinstance(w, dict) and "id" in w)
+        if n["type"] == "subflow":
+            for p in (n.get("out") or []) + ([n["status"]] if isinstance(n.get("status"), dict) else []):
+                fed_out.update(w["id"] for w in (p.get("wires") or []) if isinstance(w, dict) and "id" in w)
+        if n["type"] in ("link out", "link call"):
+            link_targets.update(n.get("links") or [])
+        if n["type"] == "link call" and n.get("linkType") == "dynamic":
+            dyn_call = True
+    texts = {n["id"]: json.dumps(n) for n in ok}
+    holders = {}  # string value -> ids of nodes holding it
+    for n in ok:
+        for s in set(_strings(n)):
+            holders.setdefault(s, set()).add(n["id"])
+
+    def has_output(n):
+        return n["id"] in fed_out or any(n.get("wires") or [])
+
+    def dyn_readers(scope, z):
+        return sorted(r["id"] for r in ok if r["type"] == "function"
+                      and (scope == "global" or r.get("z") == z)
+                      and any(m.group(1) == scope for f in (r.get("func"), r.get("initialize")) if isinstance(f, str)
+                              for m in _DYNAMIC_READ.finditer(f)))
+
+    for n in ok:
+        nid, ntype = n["id"], n["type"]
+        if n.get("d"):
+            continue
+        if ntype == "link in" and nid not in link_targets:
+            warnings.append(_finding("unused_link_in", nid, (
+                "verify: no link out lists it, but a dynamic link call may target it by name" if dyn_call
+                else "certain: no link out or link call points to this link in"), focus_ids))
+        if "x" not in n and ntype not in _NO_USERS_TYPES and not (holders.get(nid, set()) - {nid}):
+            warnings.append(_finding("unused_config", nid,
+                                     "certain: no other node references this config node", focus_ids))
+        flagged = False
+        keys = _written_keys(n)
+        if keys and not has_output(n):
+            unread = [(sc, k) for sc, k in keys
+                      if not any(re.search(rf"\b{re.escape(k)}\b", t) for i, t in texts.items() if i != nid)]
+            if len(unread) == len(keys):
+                readers = sorted({r for sc, _ in keys for r in dyn_readers(sc, n.get("z")) if r != nid})
+                names = ", ".join(sorted({k for _, k in keys}))
+                msg = (f"verify: writes context key(s) {names} that no literal read uses; dynamic reader(s) "
+                       f"{', '.join(readers)} may read them" if readers
+                       else f"certain: writes context key(s) {names} that no other node reads, and has no output")
+                warnings.append(_finding("unused_context_write", nid, msg, focus_ids))
+                flagged = True
+        if (not flagged and "wires" in n and ntype not in ("comment", "link in")
+                and nid not in inputs and not has_output(n) and not n.get("links")
+                and not n.get("entityConfig") and not ntype.startswith(("ui_", "ui-"))
+                and not (ntype == "function" and str(n.get("initialize") or "").strip())):
+            warnings.append(_finding("unused_isolated", nid,
+                                     "verify: no wire in or out; check the type does not act on its own", focus_ids))
+
+
 def validate_flows(flows, *, focus_ids=None, registered_types=None):
     errors = malformed(flows, focus_ids)
     warnings = []
@@ -129,6 +223,7 @@ def validate_flows(flows, *, focus_ids=None, registered_types=None):
                                      f"Node '{nid}' references missing server config '{server}'", focus_ids))
 
     _check_links(ok, ids, errors, warnings, focus_ids)
+    _check_unused(ok, warnings, focus_ids)
 
     return {"valid": not errors, "errors": errors, "warnings": warnings, "checked": len(flows)}
 

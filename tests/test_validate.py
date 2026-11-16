@@ -201,3 +201,108 @@ def test_group_without_named_comment_is_a_warning_not_an_error():
     res = validate_flows(flows)
     assert res["valid"] is True
     assert sorted(w["node_id"] for w in res["warnings"] if w["code"] == "group_no_description") == ["g1", "g2"]
+
+
+def _unused(flows):
+    return {(w["code"], w["node_id"]): w["message"] for w in validate_flows(flows)["warnings"]
+            if w["code"].startswith("unused_")}
+
+
+def _n(id, type, **kw):
+    return {"id": id, "type": type, "z": "t1", "x": 0, "y": 0, **kw}
+
+
+def _writer(id="s1", z="t1", scope="flow", key="k1", wires=None):
+    return _n(id, "server-state-changed", z=z, wires=[[]] if wires is None else wires,
+              outputProperties=[{"property": key, "propertyType": scope, "value": "", "valueType": "entityState"}])
+
+
+def test_unused_link_in():
+    li = {"id": "li", "type": "link in", "z": "t1", "x": 0, "y": 0, "links": [], "wires": [["d"]]}
+    d = {"id": "d", "type": "debug", "z": "t1", "x": 0, "y": 0, "wires": []}
+    u = _unused([_tab(), li, d])
+    assert u[("unused_link_in", "li")].startswith("certain:")
+    lo = {"id": "lo", "type": "link out", "z": "t1", "x": 0, "y": 0, "links": ["li"], "wires": []}
+    assert ("unused_link_in", "li") not in _unused([_tab(), li, d, lo])
+    dyn = {"id": "lc", "type": "link call", "z": "t1", "x": 0, "y": 0, "linkType": "dynamic", "links": [], "wires": [[]]}
+    assert _unused([_tab(), li, d, dyn])[("unused_link_in", "li")].startswith("verify:")
+
+
+def test_unused_config():
+    c = {"id": "c1", "type": "mqtt-broker"}
+    assert _unused([_tab(), c])[("unused_config", "c1")].startswith("certain:")
+    user = {"id": "m", "type": "mqtt in", "z": "t1", "x": 0, "y": 0, "broker": "c1", "wires": [["d"]]}
+    d = {"id": "d", "type": "debug", "z": "t1", "x": 0, "y": 0, "wires": []}
+    assert ("unused_config", "c1") not in _unused([_tab(), c, user, d])
+    assert not _unused([_tab(), {"id": "u", "type": "ui_base"}, {"id": "gc", "type": "global-config"}])
+
+
+def test_context_write_unread_is_certain():
+    u = _unused([_tab(), _writer()])
+    assert u[("unused_context_write", "s1")].startswith("certain:")
+    assert ("unused_isolated", "s1") not in u
+
+
+def test_context_write_read_literal():
+    reader = _n("f", "function", func="return flow.get('k1')", wires=[[]])
+    inj = _n("i", "inject", wires=[["f"]])
+    assert ("unused_context_write", "s1") not in _unused([_tab(), _writer(), reader, inj])
+
+
+def test_context_key_whole_word():
+    reader = _n("f", "function", func="return flow.get('k10')", wires=[[]])
+    inj = _n("i", "inject", wires=[["f"]])
+    assert ("unused_context_write", "s1") in _unused([_tab(), _writer(), reader, inj])
+
+
+def test_context_dynamic_reader_scope():
+    dyn = _n("f9", "function", func="return flow.get(K)", wires=[[]])
+    inj = _n("i", "inject", wires=[["f9"]])
+    msg = _unused([_tab(), _writer(), dyn, inj])[("unused_context_write", "s1")]
+    assert msg.startswith("verify:") and "f9" in msg
+    dyn2 = {**dyn, "z": "t2"}
+    inj2 = {**inj, "z": "t2"}
+    assert _unused([_tab(), _tab("t2"), _writer(), dyn2, inj2])[("unused_context_write", "s1")].startswith("certain:")
+    gdyn = {**dyn2, "func": "return global.get(K)"}
+    assert _unused([_tab(), _tab("t2"), _writer(scope="global"), gdyn, inj2])[("unused_context_write", "s1")].startswith("verify:")
+
+
+def test_change_node_set_flow():
+    ch = _n("ch", "change", rules=[{"t": "set", "p": "k2", "pt": "flow"}], wires=[[]])
+    inj = _n("i", "inject", wires=[["ch"]])
+    assert ("unused_context_write", "ch") in _unused([_tab(), ch, inj])
+
+
+def test_context_write_with_output_not_flagged():
+    d = _n("d", "debug", wires=[])
+    u = _unused([_tab(), _writer(wires=[["d"]]), d])
+    assert not [k for k in u if k[1] == "s1"]
+
+
+def test_unused_isolated():
+    a1 = _n("a1", "api-call-service", wires=[[]])
+    assert _unused([_tab(), a1])[("unused_isolated", "a1")].startswith("verify:")
+    ec = {"id": "ec", "type": "ha-entity-config"}
+    for other in (
+        {**a1, "entityConfig": "ec"},
+        _n("a1", "function", initialize="x=1", wires=[[]]),
+        _n("a1", "ui_text", wires=[[]]),
+        _n("a1", "comment", wires=[[]]),
+        {**a1, "d": True},
+    ):
+        assert not [k for k in _unused([_tab(), ec, other]) if k[1] == "a1"]
+
+
+def test_subflow_port_wires_count():
+    sf = {"id": "sf", "type": "subflow", "in": [{"wires": [{"id": "n1"}]}], "out": [{"wires": [{"id": "n1", "port": 0}]}]}
+    n1 = {"id": "n1", "type": "function", "z": "sf", "x": 0, "y": 0, "wires": [[]]}
+    assert not [k for k in _unused([_tab(), sf, n1]) if k[1] == "n1"]
+    s2 = _writer("s2", z="sf")
+    sf2 = {"id": "sf", "type": "subflow", "in": [], "out": [{"wires": [{"id": "s2", "port": 0}]}]}
+    assert ("unused_context_write", "s2") not in _unused([_tab(), sf2, s2])
+
+
+def test_unused_is_warning_only():
+    res = validate_flows([_tab(), _writer()])
+    assert res["valid"] is True
+    assert any(w["code"] == "unused_context_write" for w in res["warnings"])
