@@ -186,7 +186,6 @@ def _check_unused(ok, warnings, focus_ids):
         if "x" not in n and ntype not in _NO_USERS_TYPES and not (holders.get(nid, set()) - {nid}):
             warnings.append(_finding("unused_config", nid,
                                      "certain: no other node references this config node", focus_ids))
-        flagged = False
         keys = _written_keys(n)
         if keys and not has_output(n):
             bases = [(sc, k, _base_name(k)) for sc, k in keys]
@@ -203,8 +202,8 @@ def _check_unused(ok, warnings, focus_ids):
                 else:
                     msg = f"certain: writes context key(s) {names} that no other node reads, and has no output"
                 warnings.append(_finding("unused_context_write", nid, msg, focus_ids))
-                flagged = True
-        if (not flagged and "wires" in n and ntype not in ("comment", "link in")
+        # context writers are judged only by unused_context_write
+        if (not keys and "wires" in n and ntype not in ("comment", "link in")
                 and nid not in inputs and not has_output(n) and not n.get("links")
                 and not n.get("entityConfig") and not ntype.startswith(("ui_", "ui-"))
                 and not (ntype == "function" and str(n.get("initialize") or "").strip())):

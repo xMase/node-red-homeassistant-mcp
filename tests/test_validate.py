@@ -355,3 +355,10 @@ def test_rules_and_output_properties_must_be_lists():
     w = {**_writer(), "outputProperties": 5}
     res = validate_flows([_tab(), ch, w])
     assert {e["node_id"] for e in res["errors"] if e["code"] == "bad_field_type"} == {"ch", "s1"}
+
+
+def test_context_writer_never_isolated_even_when_read():
+    reader = _n("f", "function", func="return flow.get('k1')", wires=[[]])
+    inj = _n("i", "inject", wires=[["f"]])
+    u = _unused([_tab(), _writer(), reader, inj])
+    assert not [k for k in u if k[1] == "s1"]
