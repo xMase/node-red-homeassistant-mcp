@@ -185,8 +185,10 @@ def place_new(flows: list[dict], new_nodes: list[dict]) -> list[dict]:
     """Deep copies of `new_nodes` with x/y filled where missing (read-only on `flows`)."""
     out = copy.deepcopy(new_nodes)
     skip = ("tab", "subflow", "group")
+    # a node without wires, group or comment type is a (tab-scoped) config node: x/y would make it a flow node
     todo = [n for n in out if n.get("z") and n.get("type") not in skip
-            and geometry.node_rect(n) is None]
+            and geometry.node_rect(n) is None
+            and ("wires" in n or n.get("g") or n.get("type") == "comment")]
     blocks: dict[tuple, list[dict]] = {}
     for n in todo:
         blocks.setdefault((n["z"], n.get("g")), []).append(n)

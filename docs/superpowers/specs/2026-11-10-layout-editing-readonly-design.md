@@ -162,7 +162,8 @@ config-node change restarts its dependants. `smoke_e2e.py` must prove both (see 
 
 **Automatic placement in `nr_create_nodes`.** Nodes in the call without `x`/`y` are placed by the
 server; nodes with `x`/`y` keep them (existing behaviour, backward compatible). Group nodes created in
-the same call without `x/y/w/h` get them from refit. Algorithm for the unplaced nodes of one container:
+the same call without `x/y/w/h` get them from refit. A node without `x`/`y` is a config node, and is left unplaced, when it has no `wires` key, no `g`
+and is not a `comment` (2026-11-30): x/y would make the runtime treat a tab-scoped config node as a flow node. Algorithm for the unplaced nodes of one container:
 
 - Column = longest-path depth over the wires among the new nodes (back edges of cycles ignored);
   `x = col * 180`, rows stacked 80 px apart within a column, stable order (input order). Nodes in a

@@ -3,7 +3,7 @@ import copy
 
 import pytest
 
-from nrha_mcp import geometry, layout
+from nrha_mcp import edit, geometry, layout
 from nrha_mcp.client import NRError, NRNotFoundError
 from tests.conftest import FakeNRClient
 
@@ -176,6 +176,34 @@ def test_place_new_into_existing_group_free_slot():
     assert n["x"] % 20 == 0 and n["y"] % 20 == 0
     expanded = (_rect(m)[0] - 20, _rect(m)[1] - 20, _rect(m)[2] + 20, _rect(m)[3] + 20)
     assert not _hit(_rect(n), _rect(m)) and not _hit(_rect(n), expanded)
+
+
+def test_place_new_leaves_config_nodes_unplaced():
+    tab = {"id": "tA", "type": "tab"}
+    sensor = {"id": "s", "type": "ha-sensor", "z": "tA", "wires": []}
+    cfg = {"id": "ec", "type": "ha-entity-config", "z": "tA", "server": "srv"}
+    out = layout.place_new([tab], [cfg, sensor])
+    assert "x" not in out[0] and "y" not in out[0]
+    alone = layout.place_new([tab], [sensor])[0]
+    assert (out[1]["x"], out[1]["y"]) == (alone["x"], alone["y"])  # the config node takes no slot
+
+
+def test_place_new_places_wireless_comment_and_group_member():
+    flows = [{"id": "tA", "type": "tab"}, _grp("g1", 100, 100, 600, 200)]
+    c = {"id": "c", "type": "comment", "z": "tA", "name": "hi"}
+    m = {"id": "m", "type": "ha-entity-config", "z": "tA", "g": "g1"}
+    out = layout.place_new(flows, [c, m])
+    assert all("x" in n and "y" in n for n in out)
+
+
+async def test_create_nodes_posts_config_node_without_xy(settings_auto):
+    c = FakeNRClient(flows=[{"id": "tA", "type": "tab"}])
+    cfg = {"id": "ec", "type": "ha-entity-config", "z": "tA", "server": "srv"}
+    sensor = {"id": "s", "type": "ha-sensor", "z": "tA", "entityConfig": "ec", "wires": []}
+    await edit.create_nodes(c, _Store(), settings_auto, nodes=[cfg, sensor], confirm=True)
+    posted = {n["id"]: n for n in c.post_calls[-1][0]}
+    assert "x" not in posted["ec"] and "y" not in posted["ec"]
+    assert "x" in posted["s"] and "y" in posted["s"]
 
 
 def test_place_new_in_subflow():
