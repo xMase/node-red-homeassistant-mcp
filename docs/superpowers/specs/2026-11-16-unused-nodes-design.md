@@ -6,10 +6,13 @@ Find nodes that a flow does not use, so the user can delete them with the existi
 Born from a manual check of 'Esposizione Solare' (2026-11-16) that found an orphan `link in` and two
 HA trigger nodes writing flow-context keys that nothing reads. The tool reports; the user decides.
 
-- Goal: report candidates with a reason and an explicit certainty, `certain` or `verify`.
+- Goal: report candidates with a reason. Every candidate is `verify`: the user (or the assistant for them) checks it before deleting.
 - Non-goal: deleting anything. Deletion stays with `nr_delete_nodes` (deploy gate, backup first).
-- Anti-goal: flagging a node that is in use as `certain`. A missed candidate is acceptable; a wrong
-  `certain` is not.
+- Anti-goal: a verdict. The tool reports candidates, never a claim that a node is unused. A missed
+  candidate is acceptable.
+
+Note 2026-11-30: the final review replaced `certain` with `verify` everywhere, and removed the
+dynamic-reader detection that only decided certainty.
 
 ## Approaches
 
@@ -28,17 +31,17 @@ Disabled nodes (`d: true`) are never candidates. Wires include the subflow defin
 
 | Code | A node is a candidate when | Certainty |
 |---|---|---|
-| `unused_link_in` | `link in` that no `link out` / `link call` lists in `links` | `certain`; `verify` if any `link call` has `linkType: "dynamic"` (targets by name) |
-| `unused_config` | config node (no `x`, not tab/subflow/group) whose id appears in no other node's values | `certain`. Types the editor never flags are skipped: `ui_base`, `global-config` |
-| `unused_context_write` | no output wire, and every key it writes (`outputProperties` / change `rules` `set` with `flow`/`global`) appears as a whole word in no other node | `certain` if the key's scope has no dynamic read; else `verify`, naming those nodes. Scope: same `z` for `flow`, every node for `global`. Dynamic read: `flow.`/`global.` `get(` with a non-literal first argument, or `keys(` |
-| `unused_isolated` | no input wire, no output wire, no `links`, has a `wires` field, not a comment | always `verify` ("check the type does not act on its own"). Skipped: nodes with `entityConfig` (HA entity nodes), function nodes with `initialize` code, dashboard widgets (`ui_*`, `ui-*`) |
+| `unused_link_in` | `link in` that no `link out` / `link call` lists in `links` | `verify` (a dynamic `link call` may still target it by name) |
+| `unused_config` | config node (no `x` and no `wires`, not tab/subflow/group) whose id appears in no other node's values | `verify`. Types the editor never flags are skipped: `ui_base`, `global-config` |
+| `unused_context_write` | no output wire, and every key it writes (`outputProperties` / change `rules` `set` with `flow`/`global`) appears as a whole word in no other node | `verify`. Keys are read only from list-valued `outputProperties` / `rules`; other values contribute no keys |
+| `unused_isolated` | no input wire, no output wire, no `links`, has a `wires` field, not a comment | `verify` ("check the type does not act on its own"). Skipped: nodes with `entityConfig` (HA entity nodes), function nodes with `initialize` code, dashboard widgets (`ui_*`, `ui-*`) |
 
-The certainty goes in the message (`certain:` / `verify:` prefix), so the finding shape
+Every message starts with `verify:`, so the finding shape
 `{code, node_id, message}` does not change.
 
 ## Decided with the user
 
-Report only (no prune tool); explicit certainty; isolated nodes included as `verify`; subflow port
+Report only (no prune tool); every candidate is `verify`; isolated nodes included; subflow port
 wires count as wires (three false positives on the real instance came from missing them).
 
 ## Left to the builder

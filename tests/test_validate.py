@@ -221,25 +221,28 @@ def test_unused_link_in():
     li = {"id": "li", "type": "link in", "z": "t1", "x": 0, "y": 0, "links": [], "wires": [["d"]]}
     d = {"id": "d", "type": "debug", "z": "t1", "x": 0, "y": 0, "wires": []}
     u = _unused([_tab(), li, d])
-    assert u[("unused_link_in", "li")].startswith("certain:")
+    assert u[("unused_link_in", "li")].startswith("verify:")
     lo = {"id": "lo", "type": "link out", "z": "t1", "x": 0, "y": 0, "links": ["li"], "wires": []}
     assert ("unused_link_in", "li") not in _unused([_tab(), li, d, lo])
-    dyn = {"id": "lc", "type": "link call", "z": "t1", "x": 0, "y": 0, "linkType": "dynamic", "links": [], "wires": [[]]}
-    assert _unused([_tab(), li, d, dyn])[("unused_link_in", "li")].startswith("verify:")
 
 
 def test_unused_config():
     c = {"id": "c1", "type": "mqtt-broker"}
-    assert _unused([_tab(), c])[("unused_config", "c1")].startswith("certain:")
+    assert _unused([_tab(), c])[("unused_config", "c1")].startswith("verify:")
     user = {"id": "m", "type": "mqtt in", "z": "t1", "x": 0, "y": 0, "broker": "c1", "wires": [["d"]]}
     d = {"id": "d", "type": "debug", "z": "t1", "x": 0, "y": 0, "wires": []}
     assert ("unused_config", "c1") not in _unused([_tab(), c, user, d])
     assert not _unused([_tab(), {"id": "u", "type": "ui_base"}, {"id": "gc", "type": "global-config"}])
 
 
-def test_context_write_unread_is_certain():
+def test_unused_config_needs_no_x_and_no_wires():
+    new_debug = {"id": "d", "type": "debug", "z": "t1", "wires": []}  # a new flow node without x/y
+    assert ("unused_config", "d") not in _unused([_tab(), new_debug])
+
+
+def test_context_write_unread():
     u = _unused([_tab(), _writer()])
-    assert u[("unused_context_write", "s1")].startswith("certain:")
+    assert u[("unused_context_write", "s1")].startswith("verify:")
     assert ("unused_isolated", "s1") not in u
 
 
@@ -253,18 +256,6 @@ def test_context_key_whole_word():
     reader = _n("f", "function", func="return flow.get('k10')", wires=[[]])
     inj = _n("i", "inject", wires=[["f"]])
     assert ("unused_context_write", "s1") in _unused([_tab(), _writer(), reader, inj])
-
-
-def test_context_dynamic_reader_scope():
-    dyn = _n("f9", "function", func="return flow.get(K)", wires=[[]])
-    inj = _n("i", "inject", wires=[["f9"]])
-    msg = _unused([_tab(), _writer(), dyn, inj])[("unused_context_write", "s1")]
-    assert msg.startswith("verify:") and "f9" in msg
-    dyn2 = {**dyn, "z": "t2"}
-    inj2 = {**inj, "z": "t2"}
-    assert _unused([_tab(), _tab("t2"), _writer(), dyn2, inj2])[("unused_context_write", "s1")].startswith("certain:")
-    gdyn = {**dyn2, "func": "return global.get(K)"}
-    assert _unused([_tab(), _tab("t2"), _writer(scope="global"), gdyn, inj2])[("unused_context_write", "s1")].startswith("verify:")
 
 
 def test_change_node_set_flow():
@@ -316,7 +307,7 @@ def test_context_key_base_name():
     assert ("unused_context_write", "s1") not in _unused([_tab(), _writer(key="obj.x"), *_reader("return flow.get('obj').x")])
     assert ("unused_context_write", "s1") not in _unused(
         [_tab(), _writer(key="#:(file)::k3"), *_reader("return flow.get('k3','file')")])
-    assert _unused([_tab(), _writer(key="#:(file)::k4")])[("unused_context_write", "s1")].startswith("certain:")
+    assert _unused([_tab(), _writer(key="#:(file)::k4")])[("unused_context_write", "s1")].startswith("verify:")
     msg = _unused([_tab(), _writer(key="a-b")])[("unused_context_write", "s1")]
     assert msg.startswith("verify:") and "context key format not recognized" in msg
 
@@ -329,20 +320,6 @@ def test_subflow_port_shapes_are_checked():
     assert any(e["code"] == "bad_field_type" and e["node_id"] == "sf" for e in res["errors"])
 
 
-def test_dynamic_reader_forms_are_verify():
-    for code in ("return flow.get('p_' + n)", "const f = flow; return f.get(k)",
-                 "return flow['get'](k)", "return flow.get('\\x70_k')"):
-        msg = _unused([_tab(), _writer(), *_reader(code)])[("unused_context_write", "s1")]
-        assert msg.startswith("verify:") and "dynamic reader(s) f " in msg, code
-    msg = _unused([_tab(), _writer(), *_reader("flow.get('other'); flow.set('z', 1)", field="finalize")])[("unused_context_write", "s1")]
-    assert msg.startswith("certain:")
-    msg = _unused([_tab(), _writer(), *_reader("return flow.get(K)", field="finalize")])[("unused_context_write", "s1")]
-    assert msg.startswith("verify:")
-    ch = _n("ch", "change", rules=[{"t": "set", "p": "x", "pt": "msg", "to": "$flowContext(msg.k)"}], wires=[[]])
-    msg = _unused([_tab(), _writer(), ch, _n("i", "inject", wires=[["ch"]])])[("unused_context_write", "s1")]
-    assert msg.startswith("verify:") and "ch" in msg
-
-
 def test_unused_skips_disabled_nodes():
     li = {"id": "li", "type": "link in", "z": "t1", "x": 0, "y": 0, "links": [], "wires": [[]], "d": True}
     assert not _unused([_tab(), li])
@@ -350,11 +327,20 @@ def test_unused_skips_disabled_nodes():
     assert not _unused([_tab(), {**_writer(), "d": True}])
 
 
-def test_rules_and_output_properties_must_be_lists():
-    ch = _n("ch", "change", rules=5, wires=[[]])
-    w = {**_writer(), "outputProperties": 5}
-    res = validate_flows([_tab(), ch, w])
-    assert {e["node_id"] for e in res["errors"] if e["code"] == "bad_field_type"} == {"ch", "s1"}
+def test_non_list_rules_and_output_properties_are_not_malformed():
+    for bad in (5, "x", {}):
+        ch = _n("ch", "change", rules=bad, wires=[[]])
+        w = {**_writer(), "outputProperties": bad}
+        res = validate_flows([_tab(), ch, w])
+        assert not [e for e in res["errors"] if e["code"] == "bad_field_type"]
+
+
+def test_context_writer_with_empty_or_non_string_keys():
+    ch = _n("ch", "change", rules=[{"t": "set", "p": "", "pt": "flow"}],
+            outputProperties=[{"property": 123, "propertyType": "flow"}], wires=[[]])
+    u = _unused([_tab(), ch])
+    assert ("unused_context_write", "ch") not in u
+    assert ("unused_isolated", "ch") in u  # no keys, no wires in or out: judged as isolated
 
 
 def test_context_writer_never_isolated_even_when_read():

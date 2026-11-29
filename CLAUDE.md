@@ -92,6 +92,9 @@ So default behavior is a two-call loop: call a tool → read the preview → cal
 - **`http` mode needs `MCP_AUTH_TOKEN`:** `main()` refuses to start without it; the SDK's bearer
   middleware (our `_StaticTokenVerifier`) returns 401 on a missing/wrong token. Tests that expect
   "no token" rely on `_fresh_server` setting `MCP_AUTH_TOKEN=""`, which overrides a local `.env`.
+- **No hand-maintained lists of palette/HA node types.** A rule that is correct only while someone keeps a list of
+  third-party types up to date is rejected: nobody updates it. Derive the rule from Node-RED core types or node
+  structure, or fall back to the safe answer (e.g. `verify:` instead of `certain:`).
 - **Tests use `FakeNRClient`** (`tests/conftest.py`), an in-memory stand-in with the same method
   contract as `NRClient`. Unit tests call domain-module functions directly with the fake — no
   network. Add new client methods to the fake when you extend `NRClient`.

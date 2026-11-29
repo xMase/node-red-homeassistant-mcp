@@ -247,9 +247,9 @@ async def nr_validate_flow(nodes: list[dict] | None = None) -> str:
     With `nodes`: validates current flows + those nodes — run before nr_create_nodes/
     nr_safe_deploy to catch problems early (findings from the new nodes are marked
     `focus`). Without `nodes`: audits the deployed flows. Checks references (wires,
-    z/tab, group members), duplicate ids, and node types; not per-type fields. Also warns `unused_*` (orphan link in, unreferenced
-    config node, context write nobody reads, isolated node); each message starts `certain:`
-    or `verify:` — check `verify:` ones, then delete with nr_delete_nodes."""
+    z/tab, group members), duplicate ids, and node types; not per-type fields.
+    Also warns `unused_*` (orphan link in, unreferenced config node, context write
+    nobody reads, isolated node); every one is a `verify:` candidate — check it before deleting with nr_delete_nodes."""
     return await _wrap(lambda: validate.validate_flow(client, nodes=nodes))
 
 
@@ -292,7 +292,7 @@ async def nr_add_wire(from_id: str, output_index: int, to_id: str, confirm: bool
 
 @mcp.tool()
 async def nr_create_nodes(nodes: list[dict], confirm: bool = False, description: str | None = None) -> str:
-    """Create nodes/groups (each needs id,type; flow nodes need z). Omit x/y and the server places them left→right in free space; group boxes are sized by the server. A group needs its 'nodes' list AND g=<groupId> on each member. Confirm-gated, backup-first."""
+    """Create nodes/groups (each needs id,type; flow nodes need z). Omit x/y and the server places them left→right in free space; group boxes are sized by the server. Flow nodes carry `wires` (`[]` if no outputs); a node without wires, outside a group, that is not a comment is treated as a config node and is not placed. A group needs its 'nodes' list AND g=<groupId> on each member. Confirm-gated, backup-first."""
     return await _wrap(lambda: edit.create_nodes(client, store, settings, nodes=nodes, confirm=confirm, description=description))
 
 
