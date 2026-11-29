@@ -212,9 +212,9 @@ def _n(id, type, **kw):
     return {"id": id, "type": type, "z": "t1", "x": 0, "y": 0, **kw}
 
 
-def _writer(id="s1", z="t1", scope="flow", key="k1", wires=None):
+def _writer(id="s1", z="t1", key="k1", wires=None):
     return _n(id, "server-state-changed", z=z, wires=[[]] if wires is None else wires,
-              outputProperties=[{"property": key, "propertyType": scope, "value": "", "valueType": "entityState"}])
+              outputProperties=[{"property": key, "propertyType": "flow", "value": "", "valueType": "entityState"}])
 
 
 def test_unused_link_in():
@@ -238,6 +238,12 @@ def test_unused_config():
 def test_unused_config_needs_no_x_and_no_wires():
     new_debug = {"id": "d", "type": "debug", "z": "t1", "wires": []}  # a new flow node without x/y
     assert ("unused_config", "d") not in _unused([_tab(), new_debug])
+    # same rule as nr_create_nodes placement: a comment or a group member is a flow node
+    new_comment = {"id": "c", "type": "comment", "z": "t1"}
+    new_member = {"id": "m", "type": "function", "z": "t1", "g": "g1"}
+    u = _unused([_tab(), new_comment, new_member])
+    assert ("unused_config", "c") not in u and ("unused_config", "m") not in u
+    assert ("unused_config", "e") in _unused([_tab(), {"id": "e", "type": "ha-entity-config", "z": "t1"}])
 
 
 def test_context_write_unread():
@@ -299,8 +305,8 @@ def test_unused_is_warning_only():
     assert any(w["code"] == "unused_context_write" for w in res["warnings"])
 
 
-def _reader(code, id="f", z="t1", field="func"):
-    return [_n(id, "function", z=z, wires=[[]], **{field: code}), _n("i" + id, "inject", z=z, wires=[[id]])]
+def _reader(code):
+    return [_n("f", "function", wires=[[]], func=code), _n("if", "inject", wires=[["f"]])]
 
 
 def test_context_key_base_name():

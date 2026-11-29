@@ -32,7 +32,7 @@ Disabled nodes (`d: true`) are never candidates. Wires include the subflow defin
 | Code | A node is a candidate when | Certainty |
 |---|---|---|
 | `unused_link_in` | `link in` that no `link out` / `link call` lists in `links` | `verify` (a dynamic `link call` may still target it by name) |
-| `unused_config` | config node (no `x` and no `wires`, not tab/subflow/group) whose id appears in no other node's values | `verify`. Types the editor never flags are skipped: `ui_base`, `global-config` |
+| `unused_config` | config node (no `x`, no `wires`, no `g`, not a comment — `geometry.config_shaped`, the rule `nr_create_nodes` placement uses; not tab/subflow/group) whose id appears in no other node's values | `verify`. Types the editor never flags are skipped: `ui_base`, `global-config` |
 | `unused_context_write` | no output wire, and every key it writes (`outputProperties` / change `rules` `set` with `flow`/`global`) appears as a whole word in no other node | `verify`. Keys are read only from list-valued `outputProperties` / `rules`; other values contribute no keys |
 | `unused_isolated` | no input wire, no output wire, no `links`, has a `wires` field, not a comment | `verify` ("check the type does not act on its own"). Skipped: nodes with `entityConfig` (HA entity nodes), function nodes with `initialize` code, dashboard widgets (`ui_*`, `ui-*`) |
 

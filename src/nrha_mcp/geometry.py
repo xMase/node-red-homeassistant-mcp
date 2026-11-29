@@ -62,6 +62,14 @@ def _num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+def config_shaped(n) -> bool:
+    """A node without coordinates is a config node unless it has `wires`, a group or is a comment.
+
+    The editor writes `wires` on every flow node and never on a config node; Node-RED's runtime then
+    treats any node with x/y as a flow node, so a config node must never be given coordinates."""
+    return "wires" not in n and not n.get("g") and n.get("type") != "comment"
+
+
 def node_rect(node: dict) -> tuple[float, float, float, float] | None:
     """(x1, y1, x2, y2); None when the coordinates are missing."""
     if node.get("type") == "group":

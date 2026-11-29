@@ -8,6 +8,8 @@ docs/superpowers/specs/2026-05-26-validate-flow-design.md.
 import json
 import re
 
+from . import geometry
+
 _CONTAINER_TYPES = {"tab", "subflow"}        # valid targets for a node's `z`
 _STRUCTURAL_TYPES = {"tab", "subflow", "group"}  # not real node "sets" -> skip type check
 
@@ -159,7 +161,8 @@ def _check_unused(ok, warnings, focus_ids):
             warnings.append(_finding("unused_link_in", nid, (
                 "verify: no link out or link call lists this link in; "
                 "a dynamic link call may still target it by name"), focus_ids))
-        if "x" not in n and "wires" not in n and ntype not in _NO_USERS_TYPES and not (holders.get(nid, set()) - {nid}):
+        if ("x" not in n and geometry.config_shaped(n) and ntype not in _NO_USERS_TYPES
+                and not (holders.get(nid, set()) - {nid})):
             warnings.append(_finding("unused_config", nid,
                                      "verify: no other node references this config node", focus_ids))
         keys = _written_keys(n)

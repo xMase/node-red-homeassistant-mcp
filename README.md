@@ -87,7 +87,8 @@ depends on its version), grouped. Authoring flows with HA nodes also needs ha-mc
 ## Layout
 
 `nr_create_nodes` places nodes without `x`/`y` automatically (left to right, in free space) and sizes
-group boxes (a node without `wires`, outside a group, that is not a comment is a config node and stays unplaced); do not compute group geometry by hand. Every write is checked: a change that creates a
+group boxes; do not compute group geometry by hand. A node without `wires`, outside a group, that is
+not a comment is a config node and stays unplaced. Every write is checked: a change that creates a
 new group overlap, an uncovered group member or a validation error is refused, with `checks` and a
 `hint` in the result. To clean a tab, call `nr_layout_check`, then `nr_tidy_layout`, then
 `nr_arrange_groups`; use `nr_decouple_groups` to replace wires between groups with link pairs.

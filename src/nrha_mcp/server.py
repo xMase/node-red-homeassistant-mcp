@@ -249,7 +249,8 @@ async def nr_validate_flow(nodes: list[dict] | None = None) -> str:
     `focus`). Without `nodes`: audits the deployed flows. Checks references (wires,
     z/tab, group members), duplicate ids, and node types; not per-type fields.
     Also warns `unused_*` (orphan link in, unreferenced config node, context write
-    nobody reads, isolated node); every one is a `verify:` candidate — check it before deleting with nr_delete_nodes."""
+    nobody reads, isolated node); every one is a `verify:` candidate — check it
+    before deleting with nr_delete_nodes."""
     return await _wrap(lambda: validate.validate_flow(client, nodes=nodes))
 
 
