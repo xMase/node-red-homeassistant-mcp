@@ -29,7 +29,7 @@ HA_AUTHORING_GUIDANCE = (
     "state_type/stateType; use outputProperties instead). Validate new nodes with "
     "nr_validate_flow before deploying. Server config id from nr_get_ha_servers.\n\n"
     "Layout: omit x/y on new nodes — the server places them left→right in free space and sizes "
-    "group boxes; never compute group x/y/w/h. Group related nodes (one automation, or all "
+    "group boxes (give flow nodes `wires`, [] if none: a node without wires is kept as a config node); never compute group x/y/w/h. Group related nodes (one automation, or all "
     "nodes for one entity) in a type:'group' node with a descriptive name, style:{label:true}, "
     "member ids in 'nodes' and g=<groupId> on each member; add a member comment node whose "
     "name says what the group does, so it shows on the canvas. For an existing group without one, "
