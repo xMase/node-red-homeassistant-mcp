@@ -92,6 +92,8 @@ not a comment is a config node and stays unplaced. Every write is checked: a cha
 new group overlap, an uncovered group member or a validation error is refused, with `checks` and a
 `hint` in the result. To clean a tab, call `nr_layout_check`, then `nr_tidy_layout`, then
 `nr_arrange_groups`; use `nr_decouple_groups` to replace wires between groups with link pairs.
+`nr_tidy_layout` re-lays out every group in scope, also groups the check found clean (the check sees
+boxes, not wire order); pass `group` to leave hand-laid groups as they are.
 
 Deploys use `Node-RED-Deployment-Type: nodes`: only modified nodes restart, a layout-only deploy
 restarts nothing, and a config-node change restarts its dependants.

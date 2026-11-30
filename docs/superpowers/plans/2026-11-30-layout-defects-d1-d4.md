@@ -112,6 +112,15 @@ User chose margin 0 (2026-11-30).
 - Spec line to update: `2026-11-10-layout-editing-readonly-design.md` (sink rule, "within one grid cell").
 - Test: a sink one lane step below a skipping wire's target does not widen its column.
 
+## T8 — tidy on groups without findings: guidance only
+
+The user judged "skip groups without findings" from the editor result (2026-11-30) and chose not to skip: the
+layout check sees only boxes (group-overlap, group-escape, stray-in-group, node-overlap), not wire order, so a
+clean group can still need tidy (e.g. a node placed by `_join_group` in the first free slot). Skipping failed 9
+tests of such fixtures. Instead the server instructions, the `nr_tidy_layout` docstring and the README say that
+tidy re-lays out clean groups too, that after a clean check it runs only when the user asks, and that `group`
+keeps hand-laid groups as they are.
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA
