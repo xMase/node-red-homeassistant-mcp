@@ -1424,12 +1424,13 @@ def _sink_nodes(extra_wires=None):
 
 def test_sink_with_free_rows_does_not_widen_its_column():
     p = _rel(_sink_nodes())
-    assert p["s"][1] > 0 and p["b"][1] == p["c"][1] == 0
+    assert p["b"][1] == p["c"][1] < p["s"][1]  # s sits below the b -> c row
     assert p["c"][0] - p["b"][0] == 180  # s overhangs: the b -> c gap stays the normal column gap
 
 
 def test_sink_widens_its_column_when_a_later_node_shares_its_rows():
-    ns = _sink_nodes({"b": ["c", "d"], "d": None})  # d sits in column 2 on s's row
+    # d (col 2) is fed by b above and m below, so it sits at their mean: s's row
+    ns = _sink_nodes({"a": ["b", "s", "m"], "b": ["c", "d"], "m": ["d"], "d": None})
     p = _rel(ns)
     s = ns[2]
     assert p["d"][1] == p["s"][1]
@@ -1437,10 +1438,39 @@ def test_sink_widens_its_column_when_a_later_node_shares_its_rows():
 
 
 def test_sink_widens_its_column_when_a_back_edge_wire_covers_its_rows():
-    # e -> {a, s, g}; g -> b -> c -> g (c -> g is a back edge). g (col 1, row 2) -> b (col 2, row 0)
-    # spans s's row 1, so s widens column 1 although no node right of it sits on its rows.
+    # e -> {g, a, a2, s}; a, a2, g -> b -> c -> g (c -> g is a back edge). b sits at the mean of a, a2, g,
+    # above s's rows, so the wire g (col 1) -> b (col 2) spans s's row although no node right of s sits on it.
     ns = [{"id": i, "type": "change", "name": "w" * 40 if i == "s" else "x", "z": "t", "wires": [t]}
-          for i, t in (("e", ["a", "s", "g"]), ("a", []), ("s", []), ("g", ["b"]), ("b", ["c"]), ("c", ["g"]))]
-    assert layout.columns(ns) == {"e": 0, "a": 1, "s": 1, "g": 1, "b": 2, "c": 3}
+          for i, t in (("e", ["g", "a", "a2", "s"]), ("a", ["b"]), ("a2", ["b"]), ("s", []),
+                       ("g", ["b"]), ("b", ["c"]), ("c", ["g"]))]
+    assert layout.columns(ns) == {"e": 0, "a": 1, "a2": 1, "s": 1, "g": 1, "b": 2, "c": 3}
     p = _rel(ns)
-    assert _left(p, ns, "b") - _left(p, ns, "s") == _col_step(ns[2])
+    assert abs(p["b"][1] - p["s"][1]) > 2 * geometry.GRID + 15  # no node of col 2 touches s's rows
+    assert _left(p, ns, "b") - _left(p, ns, "s") == _col_step(ns[3])
+
+
+
+def _wired(*spec):  # (id, port0 targets, port1 targets, ...) -> change nodes
+    return [{"id": i, "type": "change", "name": i, "z": "t", "wires": [list(p) for p in ports]}
+            for i, *ports in spec]
+
+
+def _ys(ns):
+    return {i: xy[1] for i, xy in _rel(ns).items()}
+
+
+def test_column_skipping_wire_stays_straight_and_node_sits_one_lane_step_off():
+    assert _ys(_wired(("s", ["m", "t"]), ("m", ["t"]), ("t",))) == {"s": 0, "m": 40, "t": 0}
+
+
+def test_node_fed_from_the_upper_port_sits_above_the_lane():
+    assert _ys(_wired(("s", ["m"], ["t"]), ("m", ["t"]), ("t",))) == {"s": 0, "m": -40, "t": 0}
+
+
+def test_fan_out_is_centred_on_its_port():
+    assert _ys(_wired(("a", ["b", "c"]), ("b",), ("c",))) == {"a": 0, "b": -40, "c": 40}
+
+
+def test_fan_in_target_sits_at_the_mean_of_its_sources():
+    ys = _ys(_wired(("a", ["t"]), ("b", ["t"]), ("c", ["t"]), ("t",)))
+    assert ys["t"] == (ys["a"] + ys["b"] + ys["c"]) / 3 == 80

@@ -12,6 +12,7 @@ from .flows import _resolve_container
 
 COL_W = 180
 ROW_H = 80
+PORT = 13  # editor: px between output ports (red.js: portY = -((numOutputs-1)/2)*13 + 13*sourcePort)
 MARGIN = 40
 GUTTER = 40
 TARGET_RATIO = 1.6
@@ -127,25 +128,67 @@ def _components(nodes: list[dict]) -> list[list[dict]]:
 def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, tuple[int, int]]:
     """Node centres by wire depth, spaced by real node size. Nodes of a column are left-aligned:
     column left edges and row steps are whole grid cells, so one snapped shift keeps every left
-    edge on the grid and equal within its column (centres may sit at 10 mod 20). A sink (no output
+    edge on the grid and equal within its column (centres may sit at 10 mod 20). A node sits at the y of its
+    wired source ports (the farthest source column wins), at least one row step below the node above it and
+    clear of the wires that skip its column; nodes fed by one port are centred on it. A sink (no output
     wire) widens its column only when a node or wire of its band to the right shares its rows."""
     cols = columns(nodes)
     size = {n["id"]: geometry.node_size(n, by_id) for n in nodes}
     step = lambda d: geometry.GRID * math.ceil(d / geometry.GRID)
     ids = set(size)
     succ = {n["id"]: [t for out in n.get("wires") or [] for t in out or [] if t in ids] for n in nodes}
+    pred = {i: [] for i in ids}  # target -> [(source id, port offset)], forward wires only
+    for n in nodes:
+        k = geometry._outputs(n)
+        for p, out in enumerate(n.get("wires") or []):
+            for t in out or []:
+                if t in ids and cols[t] > cols[n["id"]]:
+                    pred[t].append((n["id"], (p - (k - 1) / 2) * PORT))
+    gap = ROW_H - geometry.NODE_H
+    grid = geometry.GRID
+
+    def clear(y, floor, h, lanes):  # not above the row step, and clear of every lane
+        return (floor is None or y >= floor) and all(abs(y - l) >= h / 2 + grid for l in lanes)
+
+    def want(i):  # the y its wired source ports ask for
+        if not pred[i]:
+            return None
+        far = min(cols[s] for s, _ in pred[i])  # the longest wire stays straight, so its lane is where it runs
+        ps = [ys[s] + off for s, off in pred[i] if cols[s] == far]
+        return sum(ps) / len(ps)
+
     ys, band = {}, {}
-    low = None  # lowest edge of the bands above; rows first: y does not depend on column widths
+    low = None  # lowest edge of the bands above
     for k, comp in enumerate(_components(nodes)):  # one band per wire-connected component, stacked in input order
-        bottom: dict[int, tuple[int, int]] = {}  # column -> (last centre y, its height)
-        firsts = {cols[n["id"]]: size[n["id"]][1] for n in reversed(comp)}  # column -> first-row height
-        top = 0 if low is None else step(low + ROW_H - geometry.NODE_H + max(firsts.values()) / 2)
-        for n in comp:
-            c, h = cols[n["id"]], size[n["id"]][1]
-            y = top if c not in bottom else bottom[c][0] + step(bottom[c][1] / 2 + ROW_H - geometry.NODE_H + h / 2)
-            bottom[c] = (y, h)
-            ys[n["id"]], band[n["id"]] = y, k
-        low = max(ys[n["id"]] + size[n["id"]][1] / 2 for n in comp)
+        mine = {n["id"] for n in comp}
+        for c in sorted({cols[i] for i in mine}):
+            # a wire that skips column c runs there at its source port's y: a lane the column keeps free
+            lanes = [ys[s] + off for t in mine if cols[t] > c for s, off in pred[t] if cols[s] < c]
+            col = [n["id"] for n in comp if cols[n["id"]] == c]
+            w = {i: want(i) for i in col}
+            col.sort(key=lambda i: -math.inf if w[i] is None else w[i])  # stable: input order on ties
+            same = collections.Counter(w[i] for i in col if w[i] is not None)
+            seen = collections.Counter()
+            prev = None  # (centre y, height) of the node placed above in this column
+            for i in col:
+                h = size[i][1]
+                floor = None if prev is None else prev[0] + step(prev[1] / 2 + gap + h / 2)  # one row step down
+                if w[i] is None:
+                    aim = 0 if floor is None else floor
+                else:  # nodes that want the same y (a fan-out from one port) are centred on it
+                    aim = w[i] + (seen[w[i]] - (same[w[i]] - 1) / 2) * ROW_H
+                    seen[w[i]] += 1
+                cands = [grid * round(aim / grid)] + ([floor] if floor is not None else []) \
+                    + [grid * math.floor((l - grid - h / 2) / grid) for l in lanes] \
+                    + [grid * math.ceil((l + grid + h / 2) / grid) for l in lanes]
+                y = min((y for y in cands if clear(y, floor, h, lanes)), key=lambda y: (abs(y - aim), -y))  # ties: the lower one
+                ys[i], band[i] = y, k
+                prev = (y, h)
+        top = min(ys[i] - size[i][1] / 2 for i in mine)
+        dy = 0 if low is None else step(low + gap - top)
+        for i in mine:
+            ys[i] += dy
+        low = max(ys[i] + size[i][1] / 2 for i in mine)
 
     def span(i):
         return ys[i] - size[i][1] / 2, ys[i] + size[i][1] / 2

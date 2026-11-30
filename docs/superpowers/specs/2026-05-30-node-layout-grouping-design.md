@@ -94,7 +94,7 @@ the deploy gate like every other mutator (pure `rebuild(flows)` closure handed t
 - Build a DAG from `wires` over the tab's nodes.
 - Assign a **column** per node = longest-path depth from any source (topological rank);
   nodes with no inputs start at column 0.
-- One band per wire-connected component, bands stacked top→bottom in input order (2026-11-30); within a column inside a band, stack nodes top→bottom in a stable order (by existing `y`, then id). Ungrouped components move as one item.
+- One band per wire-connected component, bands stacked top→bottom in input order (2026-11-30); inside a band, a node sits at the y of its wired source ports (port p of k at (p-(k-1)/2)*13 px; the farthest source column wins, mean among equals), at least one row step below the node above, clear of wires that skip its column; nodes fed by one port are centred on it (2026-11-30); column order follows that y, stable (input order). Ungrouped components move as one item.
 - Coordinates: `x = X0 + col * COL_W` (≈180; since 2026-11-30 column left edges follow the column widths, see the 2026-11-10 spec), `y = Y0 + row * ROW_H` (≈80), snapped to a
   20px grid. Constants match the Part-A guidance so manual and automatic layout agree.
 - Cycles (Node-RED allows feedback wires): break by ignoring back-edges when ranking;

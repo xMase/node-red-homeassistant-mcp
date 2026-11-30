@@ -78,6 +78,28 @@ a 360 px sink of another band left a 300 px empty wire Termostat -> set flow (ha
   neighbour); with a later-column node on its rows it does; a back edge of its band that crosses its column on its
   rows makes it widen too.
 
+## T6 — D6: a node sits at the height of its wired source ports
+
+Born in the row loop of `layout._relative_positions` (spec 2026-11-10 "rows stacked 80 px apart within a column,
+stable order"): each column is stacked from the band top in input order, so a node's y ignores the ports that feed
+it. UTA Manage Heater: 7 inputs over rows 0-480 feed 3 seasonSwitch packed at 0/140/280 (steep fans, 2 hidden
+wires). A wire that skips a column then runs under that column's node (Thermostats: 6 hidden wires); reserving a
+whole row for it (D5b prototype) left empty rows and added 6 crossings. User chose this fix after the editor
+screenshots (2026-11-30).
+
+- Column by column, left to right: a node wants the y of its wired source ports (port p of k at
+  (p - (k-1)/2) * 13 px, as the editor draws it); the wire from the farthest column wins, so a column-skipping wire
+  stays straight; among equals, the mean. The column is ordered by that y (stable); nodes that want the same y (a
+  fan-out from one port) are centred on it, ROW_H apart. Each node takes the free grid y nearest to its aim, at
+  least one row step below the node above and h/2 + GRID clear of every wire that skips the column (a lane at the
+  wire's source-port y); ties go to the lower y. Each band is then shifted to sit ROW_H - NODE_H below the band above.
+- Spec lines to update: `2026-11-10-layout-editing-readonly-design.md` ("inside a band rows are stacked 80 px
+  apart within a column, stable order") and `2026-05-30-node-layout-grouping-design.md` ("Within a column, stack
+  nodes top→bottom").
+- Tests: a skipping wire stays straight and the node it skips sits one lane step off it (not a whole row); the node
+  fed from the upper port goes above the lane; a fan-out is centred on its port; a fan-in target sits at its
+  sources' mean. The three T5 tests keep their assertions with fixtures that fit the new rows.
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA

@@ -169,7 +169,7 @@ and is not a `comment` (2026-11-30): x/y would make the runtime treat a tab-scop
   column left edges follow the column widths (on the 20 px grid, node gap `COL_W - NODE_W` = 80 px; a column is as wide as
   its widest node), not `col * 180`; a sink (no output wire) whose rows are free right of its column does not widen it
   (2026-11-30): no node of its band in a later column, and no wire of its band crossing the column's right edge, within
-  one grid cell of its rows. One band per wire-connected component, bands stacked in input order (2026-11-30); inside a band rows are stacked 80 px apart within a column, stable order (input order). Tidy and stray-out move an ungrouped wire-connected component as one item. Nodes in a
+  one grid cell of its rows. One band per wire-connected component, bands stacked in input order (2026-11-30); inside a band, column by column, a node sits at the y of its wired source ports (port p of k at (p-(k-1)/2)*13 px; the farthest source column wins, mean among equals), at least one row step below the node above, clear of wires that skip its column; nodes fed by one port are centred on it (2026-11-30); column order follows that y, stable (input order). Tidy and stray-out move an ungrouped wire-connected component as one item. Nodes in a
   column are left-aligned (2026-11-11): the column's left edge is on the 20 px grid and each node's
   centre is that edge plus half its own width, so nodes of different widths share one left edge.
   Nodes of the same new group stay contiguous; each new group is laid out as its own block.
