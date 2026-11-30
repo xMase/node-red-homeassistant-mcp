@@ -166,7 +166,7 @@ the same call without `x/y/w/h` get them from refit. A node without `x`/`y` is a
 and is not a `comment` (2026-11-30): x/y would make the runtime treat a tab-scoped config node as a flow node. Algorithm for the unplaced nodes of one container:
 
 - Column = longest-path depth over the wires among the new nodes (back edges of cycles ignored);
-  `x = col * 180`, rows stacked 80 px apart within a column, stable order (input order). Nodes in a
+  `x = col * 180`, one band per wire-connected component, bands stacked in input order (2026-11-30); inside a band rows are stacked 80 px apart within a column, stable order (input order). Tidy and stray-out move an ungrouped wire-connected component as one item. Nodes in a
   column are left-aligned (2026-11-11): the column's left edge is on the 20 px grid and each node's
   centre is that edge plus half its own width, so nodes of different widths share one left edge.
   Nodes of the same new group stay contiguous; each new group is laid out as its own block.

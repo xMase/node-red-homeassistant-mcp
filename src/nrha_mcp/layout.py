@@ -102,6 +102,28 @@ def _snap(v: float) -> int:
     return int(round(v / geometry.GRID) * geometry.GRID)
 
 
+def _components(nodes: list[dict]) -> list[list[dict]]:
+    """Wire-connected components (wires between `nodes` only, direction ignored); components are
+    ordered by their first member and keep input order inside."""
+    parent = {n["id"]: n["id"] for n in nodes}
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for n in nodes:
+        for out in n.get("wires") or []:
+            for t in out or []:
+                if t in parent:
+                    parent[find(n["id"])] = find(t)
+    comps: dict[str, list[dict]] = {}
+    for n in nodes:
+        comps.setdefault(find(n["id"]), []).append(n)
+    return list(comps.values())
+
+
 def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, tuple[int, int]]:
     """Node centres by wire depth, spaced by real node size. Nodes of a column are left-aligned:
     column left edges and row steps are whole grid cells, so one snapped shift keeps every left
@@ -118,13 +140,18 @@ def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, 
     for c in sorted(width):
         left[c] = 0 if prev is None else left[prev] + step(width[prev] + COL_W - geometry.NODE_W)
         prev = c
-    bottom: dict[int, tuple[int, int]] = {}  # column -> (last centre y, its height)
     out = {}
-    for n in nodes:
-        c, h = cols[n["id"]], size[n["id"]][1]
-        y = 0 if c not in bottom else bottom[c][0] + step(bottom[c][1] / 2 + ROW_H - geometry.NODE_H + h / 2)
-        bottom[c] = (y, h)
-        out[n["id"]] = (left[c] + size[n["id"]][0] // 2, y)
+    low = None  # lowest edge of the bands above
+    for comp in _components(nodes):  # one band per wire-connected component, stacked in input order
+        bottom: dict[int, tuple[int, int]] = {}  # column -> (last centre y, its height)
+        firsts = {cols[n["id"]]: size[n["id"]][1] for n in reversed(comp)}  # column -> first-row height
+        top = 0 if low is None else step(low + ROW_H - geometry.NODE_H + max(firsts.values()) / 2)
+        for n in comp:
+            c, h = cols[n["id"]], size[n["id"]][1]
+            y = top if c not in bottom else bottom[c][0] + step(bottom[c][1] / 2 + ROW_H - geometry.NODE_H + h / 2)
+            bottom[c] = (y, h)
+            out[n["id"]] = (left[c] + size[n["id"]][0] // 2, y)
+        low = max(out[n["id"]][1] + size[n["id"]][1] / 2 for n in comp)
     return out
 
 
@@ -414,9 +441,16 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
     def rect(n):  # own box only: a push moves n's own y, so its rect always moves and the loop ends
         return geometry.node_rect(n, by_id)
 
-    items = [n for n in result if n.get("z") == cid and n.get("type") not in ("tab", "subflow")
-             and parent(n) == pid and rect(n)]
-    items.sort(key=lambda n: (rect(n)[1], rect(n)[0], n["id"]))
+    def union(rs):
+        rs = [r for r in rs if r]
+        return (min(r[0] for r in rs), min(r[1] for r in rs), max(r[2] for r in rs), max(r[3] for r in rs))
+
+    # an item is (lead, members): a group or a single node, or at top level a whole ungrouped component
+    items = [(n, [n]) for n in result if n.get("z") == cid and n.get("type") not in ("tab", "subflow")
+             and parent(n) == pid and rect(n) and (pid is not None or n["type"] == "group")]
+    if pid is None:
+        items += [(c[0], c) for c in _ungrouped_components(result, cid, by_id)]
+    items.sort(key=lambda it: (*union(map(rect, it[1]))[:2], it[0]["id"]))
 
     def near(a, b, gap):
         return geometry._overlap((a[0] - gap, a[1] - gap, a[2] + gap, a[3] + gap), b)
@@ -424,14 +458,17 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
     def depth(a, b):  # penetration: the smaller intersection, so a side-by-side pair does not deepen as one grows taller
         return min(min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1]))
 
-    placed: list[dict] = []
-    for n in items:
+    placed: list[tuple[dict, list[dict]]] = []
+    for n, mem in items:
         both_groups = lambda o: n["type"] == "group" and o["type"] == "group"  # noqa: E731
+        rn_of = lambda: union(map(rect, mem))  # noqa: E731
         while True:
             hits = []
-            for o in placed:
+            for o, omem in placed:
                 gap = GUTTER if both_groups(o) else geometry.GRID
-                rn, ro, bn, bo = rect(n), rect(o), old.get(n["id"]), old.get(o["id"])
+                rn, ro = rn_of(), union(map(rect, omem))
+                bn = union([old.get(m["id"]) for m in mem]) if all(old.get(m["id"]) for m in mem) else None
+                bo = union([old.get(m["id"]) for m in omem]) if all(old.get(m["id"]) for m in omem) else None
                 def worse(g):  # the pair is within `g` now and was not, or has got deeper
                     # one grid cell of slack: refit can grow a stored box by a few px without any real change
                     return near(rn, ro, g) and not (bn and bo and near(bn, bo, g)
@@ -442,12 +479,13 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
             if not hits:
                 break
             dy = geometry.GRID * math.ceil(max(h - top for h, top in hits) / geometry.GRID)
+            ids = {m["id"] for m in mem}
             for m in result:
-                if m is n or (n["type"] == "group" and m.get("g")
-                              and n["id"] in geometry._chain(by_id, m["g"])):
+                if m.get("id") in ids or (n["type"] == "group" and m.get("g")
+                                          and n["id"] in geometry._chain(by_id, m["g"])):
                     if geometry._num(m.get("y")):
                         m["y"] += dy
-        placed.append(n)
+        placed.append((n, mem))
 
 
 def _repack_overlaps(before: list[dict], result: list[dict], cid: str) -> list[dict]:
@@ -473,13 +511,19 @@ def _repack_overlaps(before: list[dict], result: list[dict], cid: str) -> list[d
     return result
 
 
-def _settle_below(n: dict, taken: list[tuple], by_id: dict[str, dict]) -> None:
-    """Move `n` down in GRID steps until its rect, padded by one GRID, overlaps nothing in `taken`."""
+def _settle_below(ns: list[dict], taken: list[tuple], by_id: dict[str, dict]) -> None:
+    """Move `ns` as one rigid item down in GRID steps until no rect, padded by one GRID, overlaps `taken`."""
     gr = geometry.GRID
-    w, h = geometry.node_size(n, by_id)
-    while any(geometry._overlap((n["x"] - w / 2 - gr, n["y"] - h / 2 - gr,
-                                 n["x"] + w / 2 + gr, n["y"] + h / 2 + gr), t) for t in taken):
-        n["y"] += gr
+    while any(geometry._overlap((r[0] - gr, r[1] - gr, r[2] + gr, r[3] + gr), t)
+              for n in ns if (r := geometry.node_rect(n, by_id)) for t in taken):
+        for n in ns:
+            n["y"] += gr
+
+
+def _ungrouped_components(result: list[dict], cid: str, by_id: dict[str, dict]) -> list[list[dict]]:
+    """Wire-connected components of the ungrouped nodes of a container: each moves as one item."""
+    return _components([n for n in result if n.get("z") == cid and n.get("type") not in ("group", "tab", "subflow")
+                        and not n.get("g") and geometry.node_rect(n, by_id)])
 
 
 async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: str | None = None,
@@ -521,15 +565,20 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
                     continue  # a member of another group: an overlap of groups, left to _repack_overlaps
                 g = by_id[gid]
                 bottoms[nid] = max(bottoms.get(nid, g["y"] + g["h"]), g["y"] + g["h"])
-        for nid, bottom in bottoms.items():
-            n = by_id[nid]
-            n["y"] = _snap(bottom + MARGIN + geometry.node_size(n, by_id)[1] / 2)
-            n["x"] = _snap(n["x"])
-        taken = [r for o in result if o.get("z") == cid and o.get("id") not in bottoms
+        comps = [c for c in _ungrouped_components(result, cid, by_id) if any(m["id"] in bottoms for m in c)]
+        moving = {m["id"] for c in comps for m in c}
+        for c in comps:  # an ungrouped chain moves as one: top of the component below its lowest covering group
+            ref = min(c, key=lambda m: (geometry.node_rect(m, by_id)[1], m["id"]))
+            floor = max(b for m in c if (b := bottoms.get(m["id"])) is not None)
+            dy = _snap(floor + MARGIN + geometry.node_size(ref, by_id)[1] / 2) - ref["y"]
+            dx = _snap(ref["x"]) - ref["x"]
+            for m in c:
+                m["x"], m["y"] = m["x"] + dx, m["y"] + dy
+        taken = [r for o in result if o.get("z") == cid and o.get("id") not in moving
                  and (r := geometry.node_rect(o, by_id)) is not None]
-        for nid in sorted(bottoms, key=lambda i: (by_id[i]["y"], by_id[i]["x"], i)):
-            _settle_below(by_id[nid], taken, by_id)  # each settled stray becomes an obstacle for the next
-            taken.append(geometry.node_rect(by_id[nid], by_id))
+        for c in sorted(comps, key=lambda c: min((m["y"], m["x"], m["id"]) for m in c)):
+            _settle_below(c, taken, by_id)  # each settled component becomes an obstacle for the next
+            taken += [geometry.node_rect(m, by_id) for m in c]
         result = geometry.refit(result, all_ids)
         result = _repack_overlaps(flows, result, cid)
         only_geometry(flows, result)
@@ -637,7 +686,7 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
              and (r := geometry.node_rect(o, by_id)) is not None]
     for n in new:  # creation order; each settled node becomes an obstacle for the next
         if "x" in n and "y" in n:
-            _settle_below(n, taken, by_id)
+            _settle_below([n], taken, by_id)
             taken.append(geometry.node_rect(n, by_id))
     for n in new:
         grp = by_id[n["g"]]

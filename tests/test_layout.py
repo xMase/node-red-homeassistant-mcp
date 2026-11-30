@@ -1333,3 +1333,70 @@ async def test_layout_check_lists_estimated_width():
     fl = _unmeasured_flows() + [{"id": "cfg", "type": "mqtt-broker"}]
     res = await layout.layout_check(FakeNRClient(flows=fl), "T")
     assert res["containers"][0]["estimated_width"] == ["u1"]
+
+
+# ---- D2: one band per wire-connected component ----
+
+def _two_chains(z="t", g=None):
+    """A1 -> A2 -> {A3, A4} (fan-out) and B1 -> B2 -> B3, named, in input order A then B."""
+    spec = {"A1": ["A2"], "A2": ["A3", "A4"], "A3": [], "A4": [], "B1": ["B2"], "B2": ["B3"], "B3": []}
+    ns = [{"id": i, "type": "function", "name": i, "z": z, "wires": [w]} for i, w in spec.items()]
+    for n in ns:
+        if g:
+            n["g"] = g
+    return ns
+
+
+def _assert_bands(by_id):
+    a = [by_id[i] for i in ("A1", "A2", "A3", "A4")]
+    b = [by_id[i] for i in ("B1", "B2", "B3")]
+    assert min(n["y"] for n in b) > max(n["y"] for n in a)  # no y interleave between the chains
+    assert by_id["A1"]["x"] == by_id["B1"]["x"] and by_id["A2"]["x"] == by_id["B2"]["x"]  # columns aligned
+    assert by_id["A3"]["x"] == by_id["B3"]["x"]
+
+
+async def test_tidy_parallel_chains_keep_one_band_each(settings_auto):
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": [], "x": 100, "y": 100, "w": 10, "h": 10}]
+    ns = _two_chains(g="G")
+    for k, n in enumerate(ns):  # interleaved start: rows of A and B alternate
+        n["x"], n["y"] = 200, 100 + 40 * k
+    fl += ns
+    fl[1]["nodes"] = [n["id"] for n in ns]
+    _gbox(fl, "G")
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    _assert_bands({n["id"]: n for n in c._flows})
+
+
+def test_place_new_parallel_chains_keep_one_band_each():
+    out = layout.place_new([{"id": "t", "type": "tab"}], _two_chains())
+    _assert_bands({n["id"]: n for n in out})
+
+
+def test_relative_positions_single_chain_unchanged():
+    ns = _chain3()
+    pos = layout._relative_positions(ns, {n["id"]: n for n in ns})
+    assert len({y for _, y in pos.values()}) == 1 and pos["i"][1] == 0
+    assert pos["i"][0] < pos["f"][0] < pos["d"][0]
+
+
+async def test_tidy_moves_ungrouped_chain_as_one(settings_auto):
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["a", "b", "c"], "x": 100, "y": 100,
+           "w": 10, "h": 10}]
+    for i, nxt in (("a", "b"), ("b", "c"), ("c", None)):  # collapsed on one spot: tidy widens the group
+        fl.append({"id": i, "type": "function", "name": i, "z": "t", "g": "G", "x": 200, "y": 100,
+                   "wires": [[nxt] if nxt else []]})
+    ids = [f"u{k}" for k in range(5)]
+    for k, i in enumerate(ids):  # the group grows over the first nodes of this chain only
+        fl.append({"id": i, "type": "function", "name": i, "z": "t", "x": 480 + 180 * k, "y": 100,
+                   "wires": [[ids[k + 1]] if k < 4 else []]})
+    _gbox(fl, "G")
+    before = {n["id"]: dict(n) for n in fl}
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = {n["id"]: n for n in c._flows}
+    d = {(got[i]["x"] - before[i]["x"], got[i]["y"] - before[i]["y"]) for i in ids}
+    assert len(d) == 1 and next(iter(d))[1] > 0  # one shift for the whole chain, and it moved
+    assert not [f for f in geometry.lint(c._flows, "t") if f["code"] in ("stray-in-group", "node-overlap")]
