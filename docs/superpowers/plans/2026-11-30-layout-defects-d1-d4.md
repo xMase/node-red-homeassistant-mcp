@@ -72,7 +72,7 @@ a 360 px sink of another band left a 300 px empty wire Termostat -> set flow (ha
 
 - Rows first (y does not depend on column widths), then widths. A node with no output wire at all does not widen
   its column when no node of its band in a later column, and no wire of its band that crosses its column's right
-  edge, overlaps its rows (+- one grid cell). Otherwise it widens the column as today.
+  edge, overlaps its rows (+- one grid cell; margin removed in T7). Otherwise it widens the column as today.
 - Spec line to update: `2026-11-10-layout-editing-readonly-design.md` (still says `x = col * 180`).
 - Tests: a wide sink with free rows to its right does not widen its column (next column 180 px after its
   neighbour); with a later-column node on its rows it does; a back edge of its band that crosses its column on its
@@ -99,6 +99,18 @@ screenshots (2026-11-30).
 - Tests: a skipping wire stays straight and the node it skips sits one lane step off it (not a whole row); the node
   fed from the upper port goes above the lane; a fan-out is centred on its port; a fan-in target sits at its
   sources' mean. The three T5 tests keep their assertions with fixtures that fit the new rows.
+
+## T7 — D7: a sink one lane step off a skipping wire still overhangs
+
+Born when T6 met the T5 test: T6 puts a skipping wire's target on the lane and the next node one lane step away
+(10 px between edges, as in the hand layout); the T5 overhang test (`overhangs` in `layout._relative_positions`)
+counted +- one grid cell as shared rows, so the zigbee sinks of UTA Thermostats widened their column (1722 -> 1922).
+User chose margin 0 (2026-11-30).
+
+- `hit` in `overhangs`: rows are shared only when the spans overlap. A wire cannot hide under the sink: its y range
+  stays between its end nodes' spans.
+- Spec line to update: `2026-11-10-layout-editing-readonly-design.md` (sink rule, "within one grid cell").
+- Test: a sink one lane step below a skipping wire's target does not widen its column.
 
 ## After T4
 

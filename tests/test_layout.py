@@ -1474,3 +1474,13 @@ def test_fan_out_is_centred_on_its_port():
 def test_fan_in_target_sits_at_the_mean_of_its_sources():
     ys = _ys(_wired(("a", ["t"]), ("b", ["t"]), ("c", ["t"]), ("t",)))
     assert ys["t"] == (ys["a"] + ys["b"] + ys["c"]) / 3 == 80
+
+
+def test_sink_one_lane_step_off_a_skipping_wire_does_not_widen_its_column():
+    # s: port 0 -> m, port 1 -> t (skips column 1), port 2 -> k (wide sink). t sits on the lane, k one lane
+    # step below it: 10 px between their edges, no shared rows, so k overhangs (UTA Thermostats, 2026-11-30)
+    ns = _wired(("s", ["m"], ["t"], ["k"]), ("m", ["t"]), ("k",), ("t", ["u"]), ("u",))
+    ns[2]["name"] = "w" * 40
+    p = _rel(ns)
+    assert (p["m"][1], p["t"][1], p["k"][1]) == (-40, 0, 40)
+    assert _left(p, ns, "t") - _left(p, ns, "m") == _col_step(ns[1])

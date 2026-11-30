@@ -195,7 +195,7 @@ def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, 
 
     def overhangs(i):  # a sink whose rows are free right of its column: its width needs no column room
         c, (top, bot) = cols[i], span(i)
-        hit = lambda a, b: a < bot + geometry.GRID and b > top - geometry.GRID
+        hit = lambda a, b: a < bot and b > top  # shared rows: the spans overlap (a lane step apart is free)
         mates = [j for j in ids if band[j] == band[i]]
         if any(cols[j] > c and hit(*span(j)) for j in mates):
             return False
