@@ -63,6 +63,8 @@ Every mutating operation funnels through `deploy.commit(client, store, settings,
 
 - The caller passes a **`rebuild(flows) -> proposed_flows` closure that MUST be pure** (deep-copy,
   never mutate its input). `commit` calls it, diffs old vs proposed, and:
+  - if the proposed flows equal the current ones (exact list equality; a tab reorder is a change) → returns
+    `deployed: false, changed: false` and writes no backup and no POST (also on the 409 retry);
   - in `propose` mode without `confirm=true` → returns the diff preview and writes nothing;
   - otherwise → snapshots a backup, then `POST`s with optimistic locking; on `NRConflictError` it
     re-fetches fresh flows, **re-runs `rebuild`**, re-snapshots, and retries once.

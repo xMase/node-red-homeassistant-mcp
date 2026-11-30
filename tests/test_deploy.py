@@ -58,9 +58,9 @@ async def test_confirm_writes_and_backs_up(fake_client, settings_propose):
 @pytest.mark.asyncio
 async def test_auto_mode_writes_without_confirm(fake_client, settings_auto):
     store = StubStore()
-    rebuild = lambda flows: [dict(f) for f in flows]
+    rebuild = lambda flows: [dict(f) for f in flows] + [{"id": "new", "type": "debug", "z": "tab1"}]
     res = await commit(fake_client, store, settings_auto,
-                       rebuild=rebuild, summary="noop", confirm=False)
+                       rebuild=rebuild, summary="add", confirm=False)
     assert res["deployed"] is True
 
 
@@ -79,7 +79,7 @@ async def test_conflict_triggers_single_retry(settings_auto):
             raise __import__("nrha_mcp.client", fromlist=["NRConflictError"]).NRConflictError("x")
         return await real_post(flows, rev)
     client.post_flows = flaky_post
-    rebuild = lambda flows: [dict(f) for f in flows]
+    rebuild = lambda flows: [dict(f) for f in flows] + [{"id": "new", "type": "debug", "z": "tab1"}]
     res = await commit(client, store, settings_auto, rebuild=rebuild, summary="retry", confirm=True)
     assert res["deployed"] is True
     assert calls["n"] == 2                  # retried once after conflict
@@ -255,3 +255,35 @@ async def test_lookup_tools_refuse_existing_malformed(settings_auto, call):
     with pytest.raises(NRError, match="already in Node-RED"):
         await call(client, StubStore(), settings_auto)
     assert client.post_calls == []
+
+
+# --- no-op writes -----------------------------------------------------------
+
+@pytest.mark.parametrize("confirm", [False, True])
+async def test_noop_commit_writes_nothing(fake_client, settings_propose, confirm):
+    store = StubStore()
+    res = await commit(fake_client, store, settings_propose, rebuild=lambda f: [dict(n) for n in f],
+                       summary="noop", confirm=confirm)
+    assert res["deployed"] is False and res["changed"] is False and "next" not in res
+    assert res["summary"] == "noop" and "checks" in res
+    assert store.snapshots == [] and fake_client.post_calls == []
+
+
+async def test_tab_reorder_is_still_deployed(fake_client, settings_auto):
+    res = await commit(fake_client, StubStore(), settings_auto, rebuild=lambda f: list(reversed(f)),
+                       summary="reorder", gate=False)
+    assert res["deployed"] is True
+
+
+async def test_conflict_retry_noop_when_other_client_did_it(settings_auto):
+    c = FakeNRClient()
+    target = [dict(n) for n in c._flows] + [{"id": "new", "type": "debug", "z": "tab1"}]
+
+    async def post(flows, rev):
+        c._flows, c._rev = [dict(n) for n in target], "moved"  # the other client deployed the same change
+        raise NRConflictError("x")
+    c.post_flows = post
+    store = StubStore()
+    res = await commit(c, store, settings_auto, gate=False, summary="add",
+                       rebuild=lambda f: f if any(n["id"] == "new" for n in f) else [dict(n) for n in f] + [target[-1]])
+    assert res["deployed"] is False and res["changed"] is False and len(store.snapshots) == 1

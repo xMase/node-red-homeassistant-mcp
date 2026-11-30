@@ -102,9 +102,11 @@ Every mutating tool runs through one gate:
 
 1. Fetch the current flows + revision.
 2. Compute the proposed flows in memory and **diff** them → a human-readable preview.
-3. If `DEPLOY_MODE=propose` and you did **not** pass `confirm=true` → return the preview and stop
+3. If the proposed flows equal the current ones, stop: the result is `deployed: false, changed: false`
+   and no backup is written.
+4. If `DEPLOY_MODE=propose` and you did **not** pass `confirm=true` → return the preview and stop
    (nothing is written).
-4. Otherwise → **snapshot a backup**, then `POST` with optimistic locking. On a revision conflict
+5. Otherwise → **snapshot a backup**, then `POST` with optimistic locking. On a revision conflict
    it re-reads, recomputes against the fresh state, and retries once.
 
 So in the default `propose` mode the loop is: *call a tool → read the preview → call again with

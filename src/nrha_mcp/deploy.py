@@ -84,6 +84,11 @@ def _prepare(flows, rebuild, gate):
     return proposed, checks, refusal
 
 
+def _unchanged(summary, extra):
+    return {"deployed": False, "changed": False, "summary": summary,
+            "message": "No changes: the flows already match.", **extra}
+
+
 def _refused(refusal, summary, preview, checks):
     return {"deployed": False, **refusal, "summary": summary, "preview": preview, "checks": checks}
 
@@ -106,6 +111,8 @@ async def commit(client, store, settings, *, rebuild, summary, confirm=False, ga
     gate=True also refits stale group boxes and refuses new layout/validation errors.
     A backup is snapshotted before every POST attempt and kept even when that attempt fails
     or the post-409 retry is refused, so a backup does not imply a deploy.
+    A write whose proposed flows equal the current flows (exact list equality) deploys nothing: no
+    backup, no POST, result {"deployed": False, "changed": False, ...} with no "next" hint.
     Returns a dict describing either the preview (no write) or the deploy result.
     """
     flows, rev = await client.get_flows()
@@ -114,6 +121,8 @@ async def commit(client, store, settings, *, rebuild, summary, confirm=False, ga
     extra = {"checks": checks} if gate else {}
     if refusal:
         return _refused(refusal, summary, preview, checks)
+    if proposed == flows:  # list equality, not an empty diff: a reorder of tabs is a real change
+        return _unchanged(summary, extra)
 
     if settings.deploy_mode == "propose" and not confirm:
         return {
@@ -135,6 +144,8 @@ async def commit(client, store, settings, *, rebuild, summary, confirm=False, ga
         extra = {"checks": checks} if gate else {}
         if refusal:
             return _refused(refusal, summary, preview, checks)
+        if proposed == flows:  # the other client already made this change
+            return _unchanged(summary, extra)
         backup_path = store.snapshot(flows, summary)
         new_rev = await client.post_flows(proposed, rev)
 

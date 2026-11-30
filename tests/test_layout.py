@@ -1257,3 +1257,13 @@ async def test_decouple_with_a_group_whose_nodes_is_null(settings_auto):
     next(n for n in fl if n["id"] == "A")["nodes"] = None  # members still carry g="A"
     c, r = await _decouple(fl, settings_auto)
     assert "error" not in r, r
+
+
+async def test_second_tidy_is_noop(settings_propose, tmp_path):
+    from nrha_mcp.backup import BackupStore
+    c, st = FakeNRClient(flows=_tidy_flows()), BackupStore(str(tmp_path))
+    assert (await layout.tidy_layout(c, st, settings_propose, flow="T", confirm=True))["deployed"] is True
+    r = await layout.tidy_layout(c, st, settings_propose, flow="T", confirm=True)
+    assert r["deployed"] is False and r["changed"] is False and len(c.post_calls) == 1
+    assert "skipped_nested_parents" in r
+    assert len(list(tmp_path.glob("*.json"))) == 1
