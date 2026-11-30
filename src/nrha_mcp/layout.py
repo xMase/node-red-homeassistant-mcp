@@ -40,6 +40,10 @@ async def layout_check(client: NRClient, flow: str | None = None) -> dict:
         out.append({
             "id": c["id"], "type": c["type"], "label": c.get("label") or c.get("name", ""),
             "findings": geometry.lint(all_flows, c["id"]), "bbox": bbox, "ratio": ratio,
+            "estimated_width": sorted(
+                n["id"] for n, _ in rects
+                if n.get("type") not in ("group", "tab", "subflow") and not geometry.config_shaped(n)
+                and not geometry.width_known(n, by_id)),
             "ungrouped": sum(1 for n, _ in rects if n.get("type") != "group" and not n.get("g")),
         })
 
@@ -491,15 +495,21 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
         groups = [g for g in groups if picked in geometry._chain(by_id, g["id"])]
     scope = {g["id"] for g in groups}
     skipped: list[str] = []
+    unmeasured: list[str] = []
 
     def rebuild(flows):
         result = copy.deepcopy(flows)
         by_id = {n["id"]: n for n in result if "id" in n}
         parents = {n["g"] for n in result if n.get("type") == "group" and n.get("g")}
         skipped[:] = sorted(scope & parents)
-        for gid in sorted((scope - parents) & by_id.keys()):
+        # a member whose editor width the server cannot know: its group stays as it is
+        unmeasured[:] = sorted(
+            gid for gid in (scope - parents) & by_id.keys()
+            if any(m.get("type") != "group" and geometry.node_rect(m, by_id) and not geometry.width_known(m, by_id)
+                   for m in (by_id.get(i) or {} for i in by_id[gid].get("nodes") or [])))
+        for gid in sorted(((scope - parents) & by_id.keys()) - set(unmeasured)):
             _tidy_group(by_id, by_id[gid])
-        all_ids = {n["id"] for n in result if n.get("type") == "group" and n.get("z") == cid}
+        all_ids = {n["id"] for n in result if n.get("type") == "group" and n.get("z") == cid} - set(unmeasured)
         result = geometry.refit(result, all_ids)
         _align_group_edges(result, scope)
         by_id = {n["id"]: n for n in result if "id" in n}
@@ -527,7 +537,8 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
 
     res = await commit(client, store, settings, rebuild=rebuild,
                        summary=f"Tidy layout of '{flow}'", confirm=confirm)
-    return {**res, "skipped_nested_parents": skipped}
+    return {**res, "skipped_nested_parents": skipped,
+            "skipped_unmeasured": unmeasured}
 
 
 async def arrange_groups(client: NRClient, store, settings, *, flow: str, order: str = "connected",

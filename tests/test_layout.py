@@ -238,9 +238,9 @@ def _gbox(flows, gid):
 def _tidy_flows():
     fl = [{"id": "t", "type": "tab", "label": "T"},
           {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["c", "b", "a"]},
-          {"id": "a", "type": "inject", "z": "t", "g": "G", "x": 300, "y": 100, "wires": [["b"]]},
+          {"id": "a", "type": "inject", "name": "inject", "z": "t", "g": "G", "x": 300, "y": 100, "wires": [["b"]]},
           {"id": "b", "type": "function", "z": "t", "g": "G", "name": "b", "x": 200, "y": 100, "wires": [["c"]]},
-          {"id": "c", "type": "debug", "z": "t", "g": "G", "x": 100, "y": 100, "wires": []}]
+          {"id": "c", "type": "debug", "name": "debug", "z": "t", "g": "G", "x": 100, "y": 100, "wires": []}]
     _gbox(fl, "G")
     return fl
 
@@ -291,7 +291,7 @@ async def test_tidy_growth_into_neighbour_repacks_not_refused(settings_auto):
     g0 = next(n for n in fl if n["id"] == "G")
     fl += [{"id": "H", "type": "group", "z": "t", "name": "Neigh", "nodes": ["n"],
             "x": g0["x"] + g0["w"] + 20, "y": g0["y"], "w": 160, "h": 80},
-           {"id": "n", "type": "debug", "z": "t", "g": "H", "x": g0["x"] + g0["w"] + 100,
+           {"id": "n", "type": "debug", "name": "debug", "z": "t", "g": "H", "x": g0["x"] + g0["w"] + 100,
             "y": g0["y"] + 40, "wires": []}]
     _gbox(fl, "H")
     # make G's members start collapsed in one column so tidy spreads them wider
@@ -359,7 +359,7 @@ def test_pack_current_two_columns_and_ungrouped_origin():
     fl = [{"id": "t", "type": "tab", "label": "T"}]
     for i in range(4):
         fl += [{"id": f"G{i}", "type": "group", "z": "t", "name": f"g{i}", "nodes": [f"n{i}"]},
-               {"id": f"n{i}", "type": "debug", "z": "t", "g": f"G{i}", "x": 100, "y": 100 + i * 200, "wires": []}]
+               {"id": f"n{i}", "type": "debug", "name": "debug", "z": "t", "g": f"G{i}", "x": 100, "y": 100 + i * 200, "wires": []}]
         _gbox(fl, f"G{i}")
     out = layout.pack_groups(fl, "t")
     assert not [f for f in geometry.lint(out, "t") if f["code"] == "group-overlap"]
@@ -377,7 +377,7 @@ def _col_flows(n=6, wires=(), names=None):
     for i in range(n):
         w = [[b] for a, b in wires if a == f"n{i}"]
         fl += [{"id": f"G{i}", "type": "group", "z": "t", "name": (names or {}).get(i, f"g{i}"), "nodes": [f"n{i}"]},
-               {"id": f"n{i}", "type": "debug", "z": "t", "g": f"G{i}", "x": 100, "y": 100 + i * 200,
+               {"id": f"n{i}", "type": "debug", "name": "debug", "z": "t", "g": f"G{i}", "x": 100, "y": 100 + i * 200,
                 "wires": w}]
         _gbox(fl, f"G{i}")
     return fl
@@ -460,7 +460,7 @@ def test_pack_respects_ungrouped_nodes():
 
 
 def test_pack_rechecks_block_after_shifting_past_ungrouped_bands():
-    fl = _col_flows(4) + [{"id": f"u{y}", "type": "debug", "z": "t", "x": 100, "y": y, "wires": []}
+    fl = _col_flows(4) + [{"id": f"u{y}", "type": "debug", "name": "debug", "z": "t", "x": 100, "y": y, "wires": []}
                           for y in (150, 380)]  # the shifted block would cover the later bands
     out = layout.pack_groups(fl, "t")
     found = {f["code"] for f in geometry.new_findings(fl, out)}
@@ -473,7 +473,7 @@ _BANDS = (150, 380)  # a packed block shifted past the first band would then cov
 
 
 async def test_arrange_does_not_cover_lower_ungrouped_band(settings_auto):
-    fl = _col_flows(4) + [{"id": f"u{y}", "type": "debug", "z": "t", "x": 100, "y": y, "wires": []}
+    fl = _col_flows(4) + [{"id": f"u{y}", "type": "debug", "name": "debug", "z": "t", "x": 100, "y": y, "wires": []}
                           for y in _BANDS]
     c = _client(fl)
     r = await layout.arrange_groups(c, _Store(), settings_auto, flow="T", confirm=True)
@@ -488,14 +488,14 @@ async def test_tidy_repack_does_not_cover_lower_ungrouped_band(settings_auto):
     fl = _tidy_flows()
     g0 = next(n for n in fl if n["id"] == "G")
     fl += [{"id": "H", "type": "group", "z": "t", "name": "Neigh", "nodes": ["n"]},
-           {"id": "n", "type": "debug", "z": "t", "g": "H", "x": g0["x"] + g0["w"] + 100,
+           {"id": "n", "type": "debug", "name": "debug", "z": "t", "g": "H", "x": g0["x"] + g0["w"] + 100,
             "y": g0["y"] + 40, "wires": []}]
     _gbox(fl, "H")
     for n in fl:
         if n["id"] in ("a", "b", "c"):
             n["x"] = 100  # tidy spreads G wider, into H, so _repack_overlaps pushes H down
     _gbox(fl, "G")
-    fl += [{"id": f"u{y}", "type": "debug", "z": "t", "x": 100, "y": y, "wires": []}
+    fl += [{"id": f"u{y}", "type": "debug", "name": "debug", "z": "t", "x": 100, "y": y, "wires": []}
            for y in (140, 380)]
     c = _client(fl)
     r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
@@ -634,7 +634,7 @@ async def test_decouple_growth_repacks_not_refused(settings_auto):
     a = next(n for n in fl if n["id"] == "A")
     fl += [{"id": "H", "type": "group", "z": "t", "name": "Neigh", "nodes": ["n"],
             "x": a["x"] + a["w"] + 20, "y": a["y"], "w": 160, "h": 80},
-           {"id": "n", "type": "debug", "z": "t", "g": "H", "x": a["x"] + a["w"] + 100,
+           {"id": "n", "type": "debug", "name": "debug", "z": "t", "g": "H", "x": a["x"] + a["w"] + 100,
             "y": a["y"] + 40, "wires": []}]
     _gbox(fl, "H")
     c, r = await _decouple(fl, settings_auto)
@@ -683,7 +683,7 @@ async def test_tidy_orphan_group_growth_repacks(settings_auto):
     g0 = next(n for n in fl if n["id"] == "G")
     fl += [{"id": "H", "type": "group", "z": "t", "g": "gone", "name": "Orph", "nodes": ["n"],
             "x": g0["x"] + g0["w"] + 20, "y": g0["y"], "w": 160, "h": 80},
-           {"id": "n", "type": "debug", "z": "t", "g": "H", "x": g0["x"] + g0["w"] + 100,
+           {"id": "n", "type": "debug", "name": "debug", "z": "t", "g": "H", "x": g0["x"] + g0["w"] + 100,
             "y": g0["y"] + 40, "wires": []}]
     _gbox(fl, "H")
     for n in fl:
@@ -786,7 +786,7 @@ def test_pack_groups_stays_on_canvas():
     fl = [{"id": "t", "type": "tab", "label": "T"}]
     for i, x in enumerate((35, 135)):
         fl += [{"id": f"G{i}", "type": "group", "z": "t", "name": f"g{i}", "nodes": [f"n{i}"]},
-               {"id": f"n{i}", "type": "debug", "z": "t", "g": f"G{i}", "x": x, "y": 100 + i * 200, "wires": []}]
+               {"id": f"n{i}", "type": "debug", "name": "debug", "z": "t", "g": f"G{i}", "x": x, "y": 100 + i * 200, "wires": []}]
     out = layout.pack_groups(fl, "t")
     assert all(r[0] >= 0 and r[1] >= 0 for r in _all_rects(out, "t"))
 
@@ -823,10 +823,10 @@ async def test_tidy_wide_nodes_do_not_overlap(settings_auto):
 async def test_tidy_tall_nodes_do_not_overlap(settings_auto):
     fl = [{"id": "t", "type": "tab", "label": "T"},
           {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["s", "x1", "x2"]},
-          {"id": "s", "type": "inject", "z": "t", "g": "G", "x": 100, "y": 100, "wires": [["x1", "x2"]]},
-          {"id": "x1", "type": "switch", "z": "t", "g": "G", "outputs": 6, "x": 300, "y": 100,
+          {"id": "s", "type": "inject", "name": "inject", "z": "t", "g": "G", "x": 100, "y": 100, "wires": [["x1", "x2"]]},
+          {"id": "x1", "type": "switch", "name": "switch", "z": "t", "g": "G", "outputs": 6, "x": 300, "y": 100,
            "wires": [[], [], [], [], [], []]},
-          {"id": "x2", "type": "switch", "z": "t", "g": "G", "outputs": 6, "x": 300, "y": 110,
+          {"id": "x2", "type": "switch", "name": "switch", "z": "t", "g": "G", "outputs": 6, "x": 300, "y": 110,
            "wires": [[], [], [], [], [], []]}]
     _gbox(fl, "G")
     out = await _tidy_result(settings_auto, fl)
@@ -837,7 +837,7 @@ async def test_tidy_mixed_width_gap_is_standard(settings_auto):
     fl = [{"id": "t", "type": "tab", "label": "T"},
           {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["a", "b"]},
           {"id": "a", "type": "function", "z": "t", "g": "G", "name": "w" * 40, "x": 100, "y": 100, "wires": [["b"]]},
-          {"id": "b", "type": "inject", "z": "t", "g": "G", "x": 400, "y": 100, "wires": []}]
+          {"id": "b", "type": "inject", "name": "inject", "z": "t", "g": "G", "x": 400, "y": 100, "wires": []}]
     _gbox(fl, "G")
     out = await _tidy_result(settings_auto, fl)
     ra, rb = (geometry.node_rect(next(n for n in out if n["id"] == i), {}) for i in "ab")
@@ -885,7 +885,7 @@ def test_place_new_long_names_do_not_overlap():
 def _stack_grp(fl, gid, ids, x0, y0, name):
     fl.append({"id": gid, "type": "group", "z": "t", "name": name, "nodes": list(ids)})
     for i, nid in enumerate(ids):
-        fl.append({"id": nid, "type": "debug", "z": "t", "g": gid, "x": x0, "y": y0 + i * 80, "wires": []})
+        fl.append({"id": nid, "type": "debug", "name": "debug", "z": "t", "g": gid, "x": x0, "y": y0 + i * 80, "wires": []})
     _gbox(fl, gid)
 
 
@@ -953,9 +953,9 @@ def _wide_comment_flows():
     fl = [{"id": "t", "type": "tab", "label": "T"},
           {"id": "G", "type": "group", "z": "t", "name": "Grp", "nodes": ["k", "a", "b", "c"]},
           {"id": "k", "type": "comment", "z": "t", "g": "G", "name": "x" * 280, "x": 400, "y": 60, "wires": []},
-          {"id": "a", "type": "inject", "z": "t", "g": "G", "x": 100, "y": 200, "wires": [["b"]]},
+          {"id": "a", "type": "inject", "name": "inject", "z": "t", "g": "G", "x": 100, "y": 200, "wires": [["b"]]},
           {"id": "b", "type": "function", "z": "t", "g": "G", "name": "b", "x": 300, "y": 200, "wires": [["c"]]},
-          {"id": "c", "type": "debug", "z": "t", "g": "G", "x": 500, "y": 200, "wires": []}]
+          {"id": "c", "type": "debug", "name": "debug", "z": "t", "g": "G", "x": 500, "y": 200, "wires": []}]
     _gbox(fl, "G")
     return fl
 
@@ -1016,7 +1016,7 @@ async def test_tidy_growth_leaves_a_side_neighbour_that_never_collided(settings_
                          ("B", [(f"b{i}", 390, y) for i, y in enumerate((100, 180, 260, 340))]),
                          ("C", [("c1", 200, 280)])):
         fl.append({"id": gid, "type": "group", "z": "t", "nodes": [m for m, _, _ in members]})
-        fl += [{"id": m, "type": "function", "z": "t", "g": gid, "x": x, "y": y, "wires": [[]]} for m, x, y in members]
+        fl += [{"id": m, "type": "function", "name": "function", "z": "t", "g": gid, "x": x, "y": y, "wires": [[]]} for m, x, y in members]
     for g in ("A", "B", "C"):
         _gbox(fl, g)
     assert not geometry.lint(fl, "t")
@@ -1102,9 +1102,9 @@ async def test_tidy_nested_push_moves_ungrouped_node_below_parent(settings_auto)
           {"id": "P", "type": "group", "z": "t", "name": "P", "nodes": ["A", "B"]},
           {"id": "A", "type": "group", "z": "t", "g": "P", "name": "A", "nodes": ["a", "b", "c"]},
           {"id": "B", "type": "group", "z": "t", "g": "P", "name": "B", "nodes": ["d"]}]
-    fl += [{"id": i, "type": "function", "z": "t", "g": "A", "x": 200, "y": 100 + 40 * k,
+    fl += [{"id": i, "type": "function", "name": "function", "z": "t", "g": "A", "x": 200, "y": 100 + 40 * k,
             "wires": [[nxt]] if nxt else [[]]} for k, (i, nxt) in enumerate((("a", "b"), ("b", "c"), ("c", None)))]
-    fl += [{"id": "d", "type": "debug", "z": "t", "g": "B", "x": 460, "y": 140, "wires": []}]
+    fl += [{"id": "d", "type": "debug", "name": "debug", "z": "t", "g": "B", "x": 460, "y": 140, "wires": []}]
     for gid in ("A", "B", "P"):
         _gbox(fl, gid)
     p = next(n for n in fl if n["id"] == "P")
@@ -1127,7 +1127,7 @@ def _fn(i, name, z="t", g=None, wires=()):
 
 
 def _ragged_column(z="t", g=None):
-    src = {"id": "s", "type": "inject", "z": z, "wires": [["m1", "m2", "m3"]]}
+    src = {"id": "s", "type": "inject", "name": "inject", "z": z, "wires": [["m1", "m2", "m3"]]}
     if g:
         src["g"] = g
     return [src, _fn("m1", "x", z, g), _fn("m2", "a medium length name", z, g),
@@ -1267,3 +1267,69 @@ async def test_second_tidy_is_noop(settings_propose, tmp_path):
     assert r["deployed"] is False and r["changed"] is False and len(c.post_calls) == 1
     assert "skipped_nested_parents" in r
     assert len(list(tmp_path.glob("*.json"))) == 1
+
+
+def _unmeasured_flows():
+    """Group U has an unnamed server-state-changed member (editor width unknown); group N is fully named."""
+    fl = [{"id": "t", "type": "tab", "label": "T"}]
+    fl += [{"id": "U", "type": "group", "z": "t", "name": "U", "nodes": ["u1", "u2"]},
+           {"id": "u1", "type": "server-state-changed", "z": "t", "g": "U", "x": 500, "y": 100, "wires": [["u2"]]},
+           {"id": "u2", "type": "function", "name": "f", "z": "t", "g": "U", "x": 300, "y": 100, "wires": []}]
+    _gbox(fl, "U")
+    _stack_grp(fl, "N", ["n1", "n2"], 800, 100, "N")
+    for n in fl:
+        if n["id"] in ("n1", "n2"):
+            n["wires"] = [["n2"]] if n["id"] == "n1" else []
+            n["x"] = 800 + (n["id"] == "n2") * 17
+    _gbox(fl, "N")
+    return fl
+
+
+async def test_tidy_skips_group_with_unmeasured_member(settings_auto):
+    fl = _unmeasured_flows()
+    old = {n["id"]: dict(n) for n in fl}
+    c = _client(fl)
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    assert r["skipped_unmeasured"] == ["U"]
+    for i in ("U", "u1", "u2"):
+        assert {k: got[i][k] for k in ("x", "y")} == {k: old[i][k] for k in ("x", "y")}
+    assert (got["U"]["w"], got["U"]["h"]) == (old["U"]["w"], old["U"]["h"])
+    assert got["n2"]["x"] != old["n2"]["x"] or got["n2"]["y"] != old["n2"]["y"]  # the named group is tidied
+
+
+async def test_tidy_one_unmeasured_group_is_a_noop(settings_auto):
+    c = _client(_unmeasured_flows())
+    r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", group="U", confirm=True)
+    assert r["skipped_unmeasured"] == ["U"] and r["deployed"] is False and r["changed"] is False
+
+
+async def test_tidy_unnamed_subflow_instance_with_definition_is_measured(settings_auto):
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "sf", "type": "subflow", "name": "Helper", "in": [{}], "out": [{}]},
+          {"id": "G", "type": "group", "z": "t", "name": "G", "nodes": ["i", "b"]},
+          {"id": "i", "type": "subflow:sf", "z": "t", "g": "G", "x": 300, "y": 100, "wires": [["b"]]},
+          {"id": "b", "type": "function", "name": "b", "z": "t", "g": "G", "x": 100, "y": 100, "wires": []}]
+    _gbox(fl, "G")
+    r = await layout.tidy_layout(_client(fl), _Store(), settings_auto, flow="T", confirm=True)
+    assert r["skipped_unmeasured"] == []
+
+
+async def test_unmeasured_group_moves_whole_with_alignment(settings_auto):
+    fl = _unmeasured_flows()
+    for n in fl:  # U sits left of the canvas margin: alignment shifts it whole
+        if n["id"] in ("U", "u1", "u2"):
+            n["x"] -= 400
+    old = {n["id"]: dict(n) for n in fl}
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    d = got["U"]["x"] - old["U"]["x"]
+    assert d > 0
+    assert all(got[i]["x"] - old[i]["x"] == d and got[i]["y"] == old[i]["y"] for i in ("u1", "u2"))
+
+
+async def test_layout_check_lists_estimated_width():
+    fl = _unmeasured_flows() + [{"id": "cfg", "type": "mqtt-broker"}]
+    res = await layout.layout_check(FakeNRClient(flows=fl), "T")
+    assert res["containers"][0]["estimated_width"] == ["u1"]

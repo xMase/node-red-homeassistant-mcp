@@ -261,3 +261,16 @@ def test_lint_reports_escape_when_definition_name_is_long():
     fl = _group_around(fl, w)
     fl[1]["name"] = "A Much Longer Subflow Definition Name"
     assert [f["code"] for f in lint(fl) if f["code"] == "group-escape"] == ["group-escape"]
+
+
+def test_width_known():
+    from nrha_mcp.geometry import width_known
+    d = {"id": "sf", "type": "subflow", "name": "H"}
+    by_id = {"sf": d}
+    assert width_known({"type": "debug", "name": "x"}, by_id)
+    assert width_known({"type": "junction"}, by_id)
+    assert width_known({"type": "debug", "l": False}, by_id)
+    assert width_known({"type": "link out"}, by_id)
+    assert width_known({"type": "subflow:sf"}, by_id)
+    assert not width_known({"type": "subflow:sf"}, {})
+    assert not width_known({"type": "server-state-changed"}, by_id)

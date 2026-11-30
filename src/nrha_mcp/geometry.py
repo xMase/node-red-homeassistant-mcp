@@ -57,6 +57,19 @@ def node_label(node: dict, by_id: dict[str, dict]) -> str:
     return node.get("name") or (d.get("name") if d else None) or node.get("type") or ""
 
 
+def width_known(node: dict, by_id: dict[str, dict]) -> bool:
+    """True when `node_size` gives the editor width, not a guess from the type.
+
+    The editor computes the label of an unnamed node in the browser (entity, topic, "set flow.x"),
+    which the server cannot know. Known: a named node, a hidden label, a junction, an unnamed
+    subflow instance whose definition is in `by_id`."""
+    if node.get("name") or node.get("type") == "junction":
+        return True
+    if node.get("l") is False or ("l" not in node and node.get("type") in _LINK_TYPES):
+        return True
+    return _definition(node, by_id) is not None
+
+
 def node_size(node: dict, by_id: dict[str, dict]) -> tuple[int, int]:
     """(w, h) of a node as the editor draws it; junctions are (0, 0).
 
