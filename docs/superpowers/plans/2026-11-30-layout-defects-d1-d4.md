@@ -149,6 +149,22 @@ fields. User choice 2026-11-30: refit also when `node_size` of a member changes.
 - Tests: `test_groups_to_refit_member_size_change_without_member_edit` (geometry) and
   `test_renaming_a_subflow_definition_refits_groups_of_its_unnamed_instances` (edit, longer and shorter name).
 
+## T11 — F1 + F6: a group moved as a whole keeps its box
+
+Observed: tidy moves a skipped (unmeasured) group as a whole (align/push); the gate then refitted it from the
+estimated width (522 -> 402), breaking the T3 promise "not refitted". Born in `groups_to_refit`: any changed member
+x/y marks the group stale, even when box and members moved together. The editor keeps the box of a group moved as
+a whole (red.js:30210-30212). User choice 2026-11-30.
+
+- `geometry.groups_to_refit`: a group whose box changed only x/y (same w/h) is not stale when every changed member
+  is its old self shifted by the same (dx, dy) and its size is unchanged (a rigid move does not hide a size
+  change; numeric x/y guarded). Nested child groups move with the parent through the same shift map.
+- F6: `test_tidy_skips_group_with_unmeasured_member` and `test_unmeasured_group_moves_whole_with_alignment` could
+  not catch this (fixture box equalled the estimate; the second checked x only). U's stored w is now 120 px wider
+  than the estimate and both tests assert w/h.
+- Tests: `test_groups_to_refit_rigid_move_is_not_stale`, `..._rigid_move_with_size_change_is_stale` (geometry);
+  the hardened align test fails on the old code.
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA

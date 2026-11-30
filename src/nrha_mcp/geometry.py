@@ -170,9 +170,19 @@ def _sig(n: dict) -> tuple:
 
 
 def groups_to_refit(before: list[dict], after: list[dict]) -> set[str]:
-    """Groups in `after` whose box may be stale, plus all their ancestor groups."""
+    """Groups in `after` whose box may be stale, plus all their ancestor groups.
+
+    A group whose box only moved (same w/h) is not stale when every changed member is its old self
+    shifted by the same (dx, dy) with an unchanged size: the editor keeps the box of a group moved whole.
+    """
     old = {n["id"]: n for n in before if "id" in n}
     new = {n["id"]: n for n in after if "id" in n}
+    shift = {}  # group id -> (dx, dy) when only its x/y changed
+    for n in new.values():
+        o = old.get(n["id"])
+        if n.get("type") == "group" and o and node_rect(o, old) and node_rect(n, new) \
+                and (o["w"], o["h"]) == (n["w"], n["h"]):
+            shift[n["id"]] = (n["x"] - o["x"], n["y"] - o["y"])
     hit = set()
     for n in new.values():
         if n.get("type") == "group":
@@ -184,7 +194,12 @@ def groups_to_refit(before: list[dict], after: list[dict]) -> set[str]:
                 hit.add(n["id"])
         g, o = n.get("g"), old.get(n["id"])
         if o and g in new and (_sig(o) != _sig(n) or node_size(o, old) != node_size(n, new)):
-            hit.add(g)
+            d = shift.get(g)
+            rigid = d and _num(o.get("x")) and _num(o.get("y")) \
+                and _sig({**o, "x": o["x"] + d[0], "y": o["y"] + d[1]}) == _sig(n) \
+                and node_size(o, old) == node_size(n, new)
+            if not rigid:
+                hit.add(g)
         if o and o.get("g") != g:  # re-parented: both groups change
             hit.update(x for x in (g, o.get("g")) if x in new)
     return {c for gid in hit for c in _chain(new, gid)}

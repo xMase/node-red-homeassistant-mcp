@@ -1290,6 +1290,9 @@ def _unmeasured_flows():
 
 async def test_tidy_skips_group_with_unmeasured_member(settings_auto):
     fl = _unmeasured_flows()
+    for n in fl:
+        if n["id"] == "U":
+            n["w"] += 120  # the editor's real label is wider than the server's estimate
     old = {n["id"]: dict(n) for n in fl}
     c = _client(fl)
     r = await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
@@ -1323,12 +1326,15 @@ async def test_unmeasured_group_moves_whole_with_alignment(settings_auto):
     for n in fl:  # U sits left of the canvas margin: alignment shifts it whole
         if n["id"] in ("U", "u1", "u2"):
             n["x"] -= 400
+        if n["id"] == "U":
+            n["w"] += 120  # the editor's real label is wider than the server's estimate
     old = {n["id"]: dict(n) for n in fl}
     c = _client(fl)
     await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
     got = _by(c)
     d = got["U"]["x"] - old["U"]["x"]
     assert d > 0
+    assert (got["U"]["w"], got["U"]["h"]) == (old["U"]["w"], old["U"]["h"])
     assert all(got[i]["x"] - old[i]["x"] == d and got[i]["y"] == old[i]["y"] for i in ("u1", "u2"))
 
 

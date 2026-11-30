@@ -282,3 +282,24 @@ def test_groups_to_refit_member_size_change_without_member_edit():
     after = copy.deepcopy(before)
     after[1]["name"] = "A much longer subflow name"  # only the definition changed
     assert groups_to_refit(before, after) == {"G"}
+
+
+def test_groups_to_refit_rigid_move_is_not_stale():
+    before = [_grp("A", 0, 0, 300, 100, nodes=["n"]), _fn("n", 100, 50, g="A")]
+    after = copy.deepcopy(before)
+    for n in after:
+        n["x"] += 40
+        n["y"] += 20
+    assert groups_to_refit(before, after) == set()
+    after[1]["x"] += 20  # a member moved inside the box: stale
+    assert groups_to_refit(before, after) == {"A"}
+
+
+def test_groups_to_refit_rigid_move_with_size_change_is_stale():
+    before = _sf_flows(def_name="Sensor") + [_grp("G", 0, 0, 300, 100, nodes=["i"])]
+    before[-2]["g"] = "G"
+    after = copy.deepcopy(before)
+    after[1]["name"] = "A much longer subflow name"
+    for n in after[2:]:
+        n["x"] += 40
+    assert groups_to_refit(before, after) == {"G"}

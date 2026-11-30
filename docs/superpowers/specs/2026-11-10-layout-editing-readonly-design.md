@@ -134,7 +134,9 @@ parents) to the editor box of its members. A group with no members keeps its box
 1. `flows, rev = get_flows()`; `proposed = rebuild(flows)`.
 2. **Refit.** Groups to refit = groups whose member list changed, plus groups containing a member
    whose `x`, `y`, `name`, `l`, `outputs` or `wires` count changed, or whose size changes (e.g. an
-   unnamed subflow instance whose definition name/in changed) (2026-11-30), plus the parents of those.
+   unnamed subflow instance whose definition name/in changed) (2026-11-30), plus the parents of those. A group whose box only moved (same
+   w/h) is not refitted when every changed member is its old self shifted by the same (dx, dy) with an
+   unchanged size: a group moved as a whole keeps its box, as in the editor (2026-11-30).
    `proposed = geometry.refit(proposed, those)`. This mirrors the editor, which resizes a group when
    a member moves. Skipped when `gate=False`.
 3. **Gate** (when `gate=True`): `layout_new = new_findings(lint(flows), lint(proposed))`;
