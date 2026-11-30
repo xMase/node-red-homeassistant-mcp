@@ -221,7 +221,7 @@ async def test_create_nodes_joins_existing_group(settings_auto, tmp_path):
                             nodes=[{"id": "n", "type": "function", "z": "t", "g": "G"}], confirm=True)
     posted = {n["id"]: n for n in client.post_calls[-1][0]}
     assert posted["G"]["nodes"] == ["a", "n"]
-    assert geometry._inside(geometry.node_rect(posted["n"]), geometry.node_rect(posted["G"]))
+    assert geometry._inside(geometry.node_rect(posted["n"], {}), geometry.node_rect(posted["G"], {}))
 
 
 async def test_create_nodes_cross_tab_group_refused(settings_auto, tmp_path):
@@ -343,10 +343,10 @@ async def test_create_nodes_wide_node_joins_inside_the_group_box(settings_auto, 
             {"id": "a", "type": "function", "z": "t", "g": "G", "x": 200, "y": 300, "wires": []},
             {"id": "b", "type": "function", "z": "t", "g": "G", "x": 800, "y": 100, "wires": []}]
     seed = geometry.refit(seed, {"G"})  # the top-left corner is free: a centre-only check spills left
-    box = geometry.node_rect(next(n for n in seed if n["id"] == "G"))
+    box = geometry.node_rect(next(n for n in seed if n["id"] == "G"), {})
     client = FakeNRClient(seed)
     await edit.create_nodes(client, BackupStore(str(tmp_path)), settings_auto,
                             nodes=[{"id": "c", "type": "comment", "z": "t", "g": "G", "name": "w" * 40}], confirm=True)
     posted = {n["id"]: n for n in client.post_calls[-1][0]}
-    assert geometry._inside(geometry.node_rect(posted["c"]), box)  # whole node, not only its centre
-    assert geometry.node_rect(posted["G"]) == box
+    assert geometry._inside(geometry.node_rect(posted["c"], {}), box)  # whole node, not only its centre
+    assert geometry.node_rect(posted["G"], {}) == box

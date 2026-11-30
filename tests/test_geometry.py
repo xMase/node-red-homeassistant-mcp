@@ -16,20 +16,20 @@ def _gid(flows, name):
 
 
 def test_node_size_hidden_label_link():
-    assert node_size({"type": "link out", "wires": []}) == (30, 30)
+    assert node_size({"type": "link out", "wires": []}, {}) == (30, 30)
 
 
 def test_node_size_multi_output():
-    assert node_size({"type": "switch", "name": "sw", "outputs": 3, "wires": [[], [], []]})[1] == 45
+    assert node_size({"type": "switch", "name": "sw", "outputs": 3, "wires": [[], [], []]}, {})[1] == 45
 
 
 def test_node_size_min_width():
-    assert node_size({"type": "function", "name": "a", "wires": [[]]})[0] == 100
+    assert node_size({"type": "function", "name": "a", "wires": [[]]}, {})[0] == 100
 
 
 def test_node_size_matches_fixture_long():
     n = next(n for n in _flows() if n["id"] == "fx_long")
-    assert node_size(n)[0] == 300
+    assert node_size(n, {})[0] == 300
 
 
 def test_refit_matches_editor_fixture():
@@ -193,7 +193,71 @@ def test_new_findings_only_new():
 
 def test_node_size_breaks_a_label_only_where_the_editor_does():
     # the editor splits on a literal backslash-n-space (red.js convertLineBreakCharacter); a real newline stays one line
-    one, two = node_size({"type": "comment", "name": "a"}), node_size({"type": "comment", "name": "a\\n b"})
+    one, two = node_size({"type": "comment", "name": "a"}, {}), node_size({"type": "comment", "name": "a\\n b"}, {})
     assert two[1] > one[1]
-    assert node_size({"type": "comment", "name": "a\nb"})[1] == one[1]
-    assert node_size({"type": "comment", "name": "a\\\\n b"})[1] == one[1]  # escaped: no break
+    assert node_size({"type": "comment", "name": "a\nb"}, {})[1] == one[1]
+    assert node_size({"type": "comment", "name": "a\\\\n b"}, {})[1] == one[1]  # escaped: no break
+
+
+def _sf_flows(def_name="Sensor Pump", inputs=1, inst_name=None, with_def=True):
+    flows = [{"id": "t", "type": "tab", "label": "T"}]
+    if with_def:
+        flows.append({"id": "d0d7a1b2c3d4e5f6", "type": "subflow", "name": def_name, "in": [{}] * inputs, "out": []})
+    inst = {"id": "i", "type": "subflow:d0d7a1b2c3d4e5f6", "z": "t", "x": 200, "y": 100, "wires": []}
+    if inst_name:
+        inst["name"] = inst_name
+    return flows + [inst]
+
+
+def _by_id(flows):
+    return {n["id"]: n for n in flows}
+
+
+def test_unnamed_subflow_instance_is_sized_from_its_definition_name():
+    fl = _sf_flows()
+    named = {"type": "function", "name": "Sensor Pump", "wires": []}
+    assert node_size(fl[2], _by_id(fl)) == node_size(named, {})
+    assert node_size(fl[2], _by_id(fl))[0] < node_size(fl[2], {})[0]  # not the "subflow:<id>" label
+
+
+def test_subflow_instance_input_extra_comes_from_definition_in():
+    widths = {}
+    for k in range(1, 12):  # some label width sits just under a grid cell, so the 7 px input extra moves it
+        for n in (0, 1):
+            fl = _sf_flows(def_name="W" * k, inputs=n)
+            widths[k, n] = node_size(fl[2], _by_id(fl))[0]
+    assert all(widths[k, 0] <= widths[k, 1] for k in range(1, 12))
+    assert any(widths[k, 0] < widths[k, 1] for k in range(1, 12))
+
+
+def test_named_subflow_instance_keeps_its_own_name():
+    fl = _sf_flows(def_name="Very Long Definition Name Here", inst_name="x")
+    assert node_size(fl[2], _by_id(fl)) == node_size({"type": "function", "name": "x", "wires": []}, {})
+
+
+def test_subflow_instance_without_definition_falls_back():
+    fl = _sf_flows(with_def=False)
+    assert node_size(fl[1], {}) == node_size({"type": "function", "name": "subflow:d0d7a1b2c3d4e5f6", "wires": []}, {})
+    assert node_size(fl[1], _by_id(fl)) == node_size(fl[1], {})
+
+
+def _group_around(fl, w):
+    # instance centre x=200: a box 1 px wider than the padded rect of the real label fits, a "subflow:<id>" label does not
+    fl.append({"id": "g", "type": "group", "z": "t", "name": "G", "nodes": ["i"], "x": 200 - w / 2 - 26,
+               "y": 100 - 15 - 26, "w": w + 52, "h": 82})
+    fl[2]["g"] = "g"
+    return fl
+
+
+def test_lint_unnamed_instance_fits_group_with_its_real_label():
+    fl = _sf_flows()
+    w = node_size(fl[2], _by_id(fl))[0]
+    assert not [f for f in lint(_group_around(fl, w)) if f["code"] == "group-escape"]
+
+
+def test_lint_reports_escape_when_definition_name_is_long():
+    fl = _sf_flows()
+    w = node_size(fl[2], _by_id(fl))[0]
+    fl = _group_around(fl, w)
+    fl[1]["name"] = "A Much Longer Subflow Definition Name"
+    assert [f["code"] for f in lint(fl) if f["code"] == "group-escape"] == ["group-escape"]

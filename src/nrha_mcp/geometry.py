@@ -42,18 +42,38 @@ def _outputs(node: dict) -> int:
         return len(node.get("wires") or [])
 
 
-def node_size(node: dict) -> tuple[int, int]:
-    """(w, h) of a node as the editor draws it; junctions are (0, 0)."""
+def _definition(node: dict, by_id: dict[str, dict]) -> dict | None:
+    """The subflow definition of an instance (`type: "subflow:<id>"`), when it is in `by_id`."""
+    ntype = node.get("type")
+    if isinstance(ntype, str) and ntype.startswith("subflow:"):
+        d = by_id.get(ntype[len("subflow:"):])
+        return d if d is not None and d.get("type") == "subflow" else None
+    return None
+
+
+def node_label(node: dict, by_id: dict[str, dict]) -> str:
+    """Label the editor draws: the name; for an unnamed subflow instance the definition's name; else the type."""
+    d = _definition(node, by_id)
+    return node.get("name") or (d.get("name") if d else None) or node.get("type") or ""
+
+
+def node_size(node: dict, by_id: dict[str, dict]) -> tuple[int, int]:
+    """(w, h) of a node as the editor draws it; junctions are (0, 0).
+
+    The width comes from the label (see `node_label`). A subflow instance has an input port
+    when its definition has `in` entries."""
     ntype = node.get("type")
     if ntype == "junction":
         return (0, 0)
     outputs = _outputs(node)
     if node.get("l") is False or ("l" not in node and ntype in _LINK_TYPES):
         return (30, max(30, outputs * 15))
-    label = node.get("name") or ntype or ""
+    label = node_label(node, by_id)
     lines = re.split(r"(?<!\\)\\n ", str(label))  # the editor breaks a label only at a literal backslash-n-space
     label_w = max(text_width(line) for line in lines)
-    extra = 50 + (7 if ntype not in SOURCE_TYPES else 0)
+    d = _definition(node, by_id)
+    has_input = bool(d.get("in")) if d else ntype not in SOURCE_TYPES
+    extra = 50 + (7 if has_input else 0)
     w = max(NODE_W, GRID * math.ceil((label_w + extra) / GRID))
     return (w, max(6 + 24 * len(lines), outputs * 15, NODE_H))
 
@@ -70,7 +90,7 @@ def config_shaped(n) -> bool:
     return "wires" not in n and not n.get("g") and n.get("type") != "comment"
 
 
-def node_rect(node: dict) -> tuple[float, float, float, float] | None:
+def node_rect(node: dict, by_id: dict[str, dict]) -> tuple[float, float, float, float] | None:
     """(x1, y1, x2, y2); None when the coordinates are missing."""
     if node.get("type") == "group":
         if not all(_num(node.get(k)) for k in "xywh"):
@@ -78,7 +98,7 @@ def node_rect(node: dict) -> tuple[float, float, float, float] | None:
         return (node["x"], node["y"], node["x"] + node["w"], node["y"] + node["h"])
     if not (_num(node.get("x")) and _num(node.get("y"))):
         return None
-    w, h = node_size(node)
+    w, h = node_size(node, by_id)
     return (node["x"] - w / 2, node["y"] - h / 2, node["x"] + w / 2, node["y"] + h / 2)
 
 
@@ -87,7 +107,7 @@ def member_box(by_id: dict[str, dict], group: dict) -> tuple[float, float, float
     boxes = []
     for mid in group.get("nodes") or []:
         m = by_id.get(mid)
-        r = node_rect(m) if m else None
+        r = node_rect(m, by_id) if m else None
         if r:
             side = BUTTON_SIDE.get(m.get("type"))
             boxes.append((
@@ -145,7 +165,7 @@ def groups_to_refit(before: list[dict], after: list[dict]) -> set[str]:
         if n.get("type") == "group":
             o = old.get(n["id"])
             if o is None:
-                if node_rect(n) is None:
+                if node_rect(n, new) is None:
                     hit.add(n["id"])
             elif list(o.get("nodes") or []) != list(n.get("nodes") or []):
                 hit.add(n["id"])
@@ -173,7 +193,7 @@ def lint(flows: list[dict], container_id: str | None = None) -> list[dict]:
     by_id = {n["id"]: n for n in flows if "id" in n}
     boxes: dict = {}  # container -> [(node, rect)]
     for n in flows:
-        r = node_rect(n) if "id" in n and n.get("type") not in ("tab", "subflow") else None
+        r = node_rect(n, by_id) if "id" in n and n.get("type") not in ("tab", "subflow") else None
         if r and (container_id is None or n.get("z") == container_id):
             boxes.setdefault(n.get("z"), []).append((n, r))
     out = []
@@ -192,7 +212,7 @@ def lint(flows: list[dict], container_id: str | None = None) -> list[dict]:
                         f"groups '{a.get('name')}' and '{b.get('name')}' overlap")
             for mid in a.get("nodes") or []:
                 m = by_id.get(mid)
-                rm = node_rect(m) if m else None
+                rm = node_rect(m, by_id) if m else None
                 if rm and not _inside(rm, ra):
                     add("group-escape", "error", z, [a["id"], mid],
                         f"node '{mid}' is outside its group '{a.get('name')}'")

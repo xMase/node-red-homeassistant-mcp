@@ -26,9 +26,10 @@ async def layout_check(client: NRClient, flow: str | None = None) -> dict:
     else:
         containers = [_resolve_container(all_flows, flow)]
     out = []
+    by_id = {n["id"]: n for n in all_flows if "id" in n}
     for c in containers:
         members = [n for n in all_flows if n.get("z") == c["id"]]
-        rects = [(n, geometry.node_rect(n)) for n in members]
+        rects = [(n, geometry.node_rect(n, by_id)) for n in members]
         rects = [(n, r) for n, r in rects if r]
         bbox = ratio = None
         if rects:
@@ -97,12 +98,12 @@ def _snap(v: float) -> int:
     return int(round(v / geometry.GRID) * geometry.GRID)
 
 
-def _relative_positions(nodes: list[dict]) -> dict[str, tuple[int, int]]:
+def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, tuple[int, int]]:
     """Node centres by wire depth, spaced by real node size. Nodes of a column are left-aligned:
     column left edges and row steps are whole grid cells, so one snapped shift keeps every left
     edge on the grid and equal within its column (centres may sit at 10 mod 20)."""
     cols = columns(nodes)
-    size = {n["id"]: geometry.node_size(n) for n in nodes}
+    size = {n["id"]: geometry.node_size(n, by_id) for n in nodes}
     step = lambda d: geometry.GRID * math.ceil(d / geometry.GRID)
     width: dict[int, int] = {}
     for n in nodes:
@@ -123,18 +124,18 @@ def _relative_positions(nodes: list[dict]) -> dict[str, tuple[int, int]]:
     return out
 
 
-def _block_box(nodes: list[dict], grouped: bool) -> tuple:
+def _block_box(nodes: list[dict], grouped: bool, by_id: dict[str, dict]) -> tuple:
     """Box of a block as the editor draws it: a group box when grouped, else the node rects."""
     if grouped:
-        return geometry.member_box({n["id"]: n for n in nodes}, {"nodes": [n["id"] for n in nodes]})
-    rects = [geometry.node_rect(n) for n in nodes]
+        return geometry.member_box({**by_id, **{n["id"]: n for n in nodes}}, {"nodes": [n["id"] for n in nodes]})
+    rects = [geometry.node_rect(n, by_id) for n in nodes]
     return (min(r[0] for r in rects), min(r[1] for r in rects),
             max(r[2] for r in rects), max(r[3] for r in rects))
 
 
-def _free_block(block: list[dict], grouped: bool, obstacles: list[tuple]) -> None:
-    rel_pos = _relative_positions(block)
-    rel = _block_box([{**n, "x": rel_pos[n["id"]][0], "y": rel_pos[n["id"]][1]} for n in block], grouped)
+def _free_block(block: list[dict], grouped: bool, obstacles: list[tuple], by_id: dict[str, dict]) -> None:
+    rel_pos = _relative_positions(block, by_id)
+    rel = _block_box([{**n, "x": rel_pos[n["id"]][0], "y": rel_pos[n["id"]][1]} for n in block], grouped, by_id)
     w, h = rel[2] - rel[0], rel[3] - rel[1]
     if obstacles:
         # origins are clamped so the block stays on the canvas; half a grid cell absorbs the snap
@@ -163,10 +164,10 @@ def _free_block(block: list[dict], grouped: bool, obstacles: list[tuple]) -> Non
         n["y"] = _snap(rel_pos[n["id"]][1] - rel[1] + oy)
 
 
-def _join_group(n: dict, group_rect, taken: list[tuple]) -> bool:
+def _join_group(n: dict, group_rect, taken: list[tuple], by_id: dict[str, dict]) -> bool:
     ins = (group_rect[0] + geometry.GROUP_PAD, group_rect[1] + geometry.GROUP_PAD,
            group_rect[2] - geometry.GROUP_PAD, group_rect[3] - geometry.GROUP_PAD)
-    w, h = geometry.node_size(n)
+    w, h = geometry.node_size(n, by_id)
     g = geometry.GRID
     y = math.ceil((ins[1] + h / 2) / g) * g  # the whole node inside the box, not only its centre
     while y + h / 2 <= ins[3]:
@@ -184,38 +185,38 @@ def _join_group(n: dict, group_rect, taken: list[tuple]) -> bool:
 def place_new(flows: list[dict], new_nodes: list[dict]) -> list[dict]:
     """Deep copies of `new_nodes` with x/y filled where missing (read-only on `flows`)."""
     out = copy.deepcopy(new_nodes)
+    existing = {f["id"]: f for f in flows}
+    by_id = {**existing, **{n["id"]: n for n in out}}
     skip = ("tab", "subflow", "group")
     todo = [n for n in out if n.get("z") and n.get("type") not in skip
-            and geometry.node_rect(n) is None and not geometry.config_shaped(n)]
+            and geometry.node_rect(n, by_id) is None and not geometry.config_shaped(n)]
     blocks: dict[tuple, list[dict]] = {}
     for n in todo:
         blocks.setdefault((n["z"], n.get("g")), []).append(n)
-    existing = {f["id"]: f for f in flows}
-    by_id = {**existing, **{n["id"]: n for n in out}}
     placed: dict[str, list[tuple]] = {}  # blocks already placed in this call, per container
     new_group_ids = {n["id"] for n in out if n.get("type") == "group"}
     for (z, g), block in blocks.items():
         everything = [m for m in list(existing.values()) + out if m.get("z") == z]
         group = existing.get(g) if g and g not in new_group_ids else None
         if group is not None and group.get("type") == "group":
-            gr = geometry.node_rect(group) or geometry.member_box(by_id, group)
-            mem = [by_id[i] for i in group.get("nodes") or [] if i in by_id and geometry.node_rect(by_id[i])]
+            gr = geometry.node_rect(group, by_id) or geometry.member_box(by_id, group)
+            mem = [by_id[i] for i in group.get("nodes") or [] if i in by_id and geometry.node_rect(by_id[i], by_id)]
             if gr and mem:
                 for n in block:
                     taken = [r for m in everything if m.get("type") != "group"
-                             and (r := geometry.node_rect(m))]
-                    if not _join_group(n, gr, taken):
+                             and (r := geometry.node_rect(m, by_id))]
+                    if not _join_group(n, gr, taken, by_id):
                         n["x"] = max(m["x"] for m in mem) + COL_W
                         n["y"] = min(m["y"] for m in mem)
                 continue
         obstacles = [r for m in everything
                      if (m.get("type") == "group" or not m.get("g")
-                         or not (by_id.get(m["g"]) and geometry.node_rect(by_id[m["g"]])))  # rect-less group: member is the obstacle
+                         or not (by_id.get(m["g"]) and geometry.node_rect(by_id[m["g"]], by_id)))  # rect-less group: member is the obstacle
                      and m.get("type") not in ("tab", "subflow")
-                     and (r := geometry.node_rect(m))]
+                     and (r := geometry.node_rect(m, by_id))]
         obstacles += placed.get(z, [])
-        _free_block(block, bool(g), obstacles)
-        placed.setdefault(z, []).append(_block_box(block, bool(g)))
+        _free_block(block, bool(g), obstacles, by_id)
+        placed.setdefault(z, []).append(_block_box(block, bool(g), by_id))
     return out
 
 
@@ -237,7 +238,7 @@ def _top_rects(flows: list[dict], container_id: str, parent: str | None = None) 
     for n in flows:
         if n.get("type") == "group" and n.get("z") == container_id \
                 and (n.get("g") if n.get("g") in by_id else None) == parent:
-            r = geometry.node_rect(n) or geometry.member_box(by_id, n)
+            r = geometry.node_rect(n, by_id) or geometry.member_box(by_id, n)
             if r:
                 out.append((n, r))
     return out
@@ -283,6 +284,7 @@ def pack_groups(flows: list[dict], container_id: str, order: str = "current",
     if columns is not None and columns < 1:
         raise NRError("columns must be >= 1")
     out = geometry.refit(flows, {n["id"] for n in flows if n.get("type") == "group" and n.get("z") == container_id})
+    by_id = {m["id"]: m for m in out if "id" in m}
     items = sorted(_top_rects(out, container_id, parent), key=lambda t: (t[1][1], t[1][0], t[0]["id"]))
     n = len(items)
     if n < 2:
@@ -310,11 +312,10 @@ def pack_groups(flows: list[dict], container_id: str, order: str = "current",
     while True:  # a shift can land on further ungrouped nodes; oy only grows, so this ends
         block = (ox - MARGIN, oy - MARGIN, ox + bw + MARGIN, oy + bh + MARGIN)
         hit = [r for m in out if m.get("z") == container_id and m.get("type") != "group"
-               and (m.get("g") or None) == parent and (r := geometry.node_rect(m)) and geometry._overlap(block, r)]
+               and (m.get("g") or None) == parent and (r := geometry.node_rect(m, by_id)) and geometry._overlap(block, r)]
         if not hit:
             break
         oy = max(r[3] for r in hit) + MARGIN
-    by_id = {m["id"]: m for m in out if "id" in m}
     for (g, r), (k, y) in zip(items, slots):
         dx = _snap(ox + sum(widths[:k]) + GUTTER * k - r[0])
         dy = _snap(oy + y - r[1])
@@ -330,7 +331,7 @@ def pack_groups(flows: list[dict], container_id: str, order: str = "current",
 
 def _tidy_group(by_id: dict, g: dict) -> None:
     members = sorted((by_id[i] for i in g.get("nodes") or []
-                      if i in by_id and by_id[i].get("type") != "group" and geometry.node_rect(by_id[i])),
+                      if i in by_id and by_id[i].get("type") != "group" and geometry.node_rect(by_id[i], by_id)),
                      key=lambda m: (m["y"], m["id"]))
     if not members:
         return
@@ -338,12 +339,12 @@ def _tidy_group(by_id: dict, g: dict) -> None:
     comments = [m for m in members if m.get("type") == "comment"]
     wired = [m for m in members if m.get("type") != "comment"]
     # a long comment would widen column 0: stack comments above the wired block instead
-    rel = _relative_positions(wired or members)
+    rel = _relative_positions(wired or members, by_id)
     if wired and comments:
-        left = min(rel[m["id"]][0] - geometry.node_size(m)[0] / 2 for m in wired)
-        edge = min(rel[m["id"]][1] - geometry.node_size(m)[1] / 2 for m in wired)
+        left = min(rel[m["id"]][0] - geometry.node_size(m, by_id)[0] / 2 for m in wired)
+        edge = min(rel[m["id"]][1] - geometry.node_size(m, by_id)[1] / 2 for m in wired)
         for m in reversed(comments):
-            w, h = geometry.node_size(m)
+            w, h = geometry.node_size(m, by_id)
             cy = geometry.GRID * math.floor((edge - COMMENT_GAP - h / 2) / geometry.GRID)
             rel[m["id"]] = (left + w / 2, cy)
             edge = cy - h / 2
@@ -365,7 +366,7 @@ def _align_group_edges(result: list[dict], ids: set[str]) -> None:
     descendants move with their group."""
     by_id = {n["id"]: n for n in result if "id" in n}
     gs = sorted((by_id[i] for i in ids if i in by_id and not by_id[i].get("g")
-                 and geometry.node_rect(by_id[i])), key=lambda g: (g["x"], g["id"]))
+                 and geometry.node_rect(by_id[i], by_id)), key=lambda g: (g["x"], g["id"]))
     clusters: list[list[dict]] = []
     for g in gs:
         if clusters and g["x"] - clusters[-1][0]["x"] <= 2 * geometry.GRID:
@@ -400,13 +401,14 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
     """Resolve new collisions among the items of one level (child groups of `pid`, or the
     top level) by pushing items down in place; only y changes. Mutates `result`."""
     by_id = {n["id"]: n for n in result if "id" in n}
-    old = {n["id"]: geometry.node_rect(n) for n in before if "id" in n}
+    before_by_id = {n["id"]: n for n in before if "id" in n}
+    old = {i: geometry.node_rect(n, before_by_id) for i, n in before_by_id.items()}
 
     def parent(n):
         return n.get("g") if n.get("g") in by_id else None
 
     def rect(n):  # own box only: a push moves n's own y, so its rect always moves and the loop ends
-        return geometry.node_rect(n)
+        return geometry.node_rect(n, by_id)
 
     items = [n for n in result if n.get("z") == cid and n.get("type") not in ("tab", "subflow")
              and parent(n) == pid and rect(n)]
@@ -467,10 +469,10 @@ def _repack_overlaps(before: list[dict], result: list[dict], cid: str) -> list[d
     return result
 
 
-def _settle_below(n: dict, taken: list[tuple]) -> None:
+def _settle_below(n: dict, taken: list[tuple], by_id: dict[str, dict]) -> None:
     """Move `n` down in GRID steps until its rect, padded by one GRID, overlaps nothing in `taken`."""
     gr = geometry.GRID
-    w, h = geometry.node_size(n)
+    w, h = geometry.node_size(n, by_id)
     while any(geometry._overlap((n["x"] - w / 2 - gr, n["y"] - h / 2 - gr,
                                  n["x"] + w / 2 + gr, n["y"] + h / 2 + gr), t) for t in taken):
         n["y"] += gr
@@ -511,13 +513,13 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
                 bottoms[nid] = max(bottoms.get(nid, g["y"] + g["h"]), g["y"] + g["h"])
         for nid, bottom in bottoms.items():
             n = by_id[nid]
-            n["y"] = _snap(bottom + MARGIN + geometry.node_size(n)[1] / 2)
+            n["y"] = _snap(bottom + MARGIN + geometry.node_size(n, by_id)[1] / 2)
             n["x"] = _snap(n["x"])
         taken = [r for o in result if o.get("z") == cid and o.get("id") not in bottoms
-                 and (r := geometry.node_rect(o)) is not None]
+                 and (r := geometry.node_rect(o, by_id)) is not None]
         for nid in sorted(bottoms, key=lambda i: (by_id[i]["y"], by_id[i]["x"], i)):
-            _settle_below(by_id[nid], taken)  # each settled stray becomes an obstacle for the next
-            taken.append(geometry.node_rect(by_id[nid]))
+            _settle_below(by_id[nid], taken, by_id)  # each settled stray becomes an obstacle for the next
+            taken.append(geometry.node_rect(by_id[nid], by_id))
         result = geometry.refit(result, all_ids)
         result = _repack_overlaps(flows, result, cid)
         only_geometry(flows, result)
@@ -545,10 +547,6 @@ async def arrange_groups(client: NRClient, store, settings, *, flow: str, order:
 
     return await commit(client, store, settings, rebuild=rebuild,
                         summary=f"Arrange groups of '{flow}' ({order})", confirm=confirm, gate=True)
-
-
-def _label(n: dict) -> str:
-    return n.get("name") or n.get("type") or ""
 
 
 def _new_id(seed: str, used: set[str]) -> str:
@@ -589,7 +587,7 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
     # A link in sits COL_W left of its group; if that clips at the canvas edge (padded as a group
     # member), move the group's members right instead, so the link in takes their old place.
     for gid in dict.fromkeys(t["g"] for ts in outs.values() for t in ts if xs(t["g"])):
-        probe = geometry.node_rect({"type": "link in", "x": min(xs(gid)) - COL_W, "y": 0})
+        probe = geometry.node_rect({"type": "link in", "x": min(xs(gid)) - COL_W, "y": 0}, by_id)
         if probe[0] - geometry.GROUP_PAD - 1 < 0:
             for m in result:
                 if m.get("id") == gid or (m.get("g") and gid in geometry._chain(by_id, m["g"])):
@@ -601,7 +599,7 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
     for (sid, p), targets in outs.items():
         s = by_id[sid]
         lo = {"id": _new_id(f"out:{sid}:{p}", used), "type": "link out", "mode": "link", "z": cid,
-              "g": s["g"], "links": [], "wires": [], "name": "→ " + ", ".join(_label(t) for t in targets)}
+              "g": s["g"], "links": [], "wires": [], "name": "→ " + ", ".join(geometry.node_label(t, by_id) for t in targets)}
         if xs(s["g"]) and geometry._num(s.get("y")):
             lo["x"], lo["y"] = _snap(max(xs(s["g"])) + COL_W), _snap(s["y"])
         for t in targets:
@@ -613,7 +611,7 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
                 ins[t["id"]] = li
                 li["_src"] = []
             ins[t["id"]]["links"].append(lo["id"])
-            ins[t["id"]]["_src"].append(_label(s))
+            ins[t["id"]]["_src"].append(geometry.node_label(s, by_id))
             lo["links"].append(ins[t["id"]]["id"])
         ids = {t["id"] for t in targets}
         port = s["wires"][p]
@@ -625,11 +623,11 @@ def _decouple(flows: list[dict], cid: str, only: str | None) -> list[dict]:
         li["name"] = ", ".join(li.pop("_src")) + " →"
     new += ins.values()
     taken = [r for o in result if o.get("z") == cid and o.get("type") != "group"
-             and (r := geometry.node_rect(o)) is not None]
+             and (r := geometry.node_rect(o, by_id)) is not None]
     for n in new:  # creation order; each settled node becomes an obstacle for the next
         if "x" in n and "y" in n:
-            _settle_below(n, taken)
-            taken.append(geometry.node_rect(n))
+            _settle_below(n, taken, by_id)
+            taken.append(geometry.node_rect(n, by_id))
     for n in new:
         grp = by_id[n["g"]]
         grp["nodes"] = (grp.get("nodes") or []) + [n["id"]]  # `or`: malformed() lets a null list through

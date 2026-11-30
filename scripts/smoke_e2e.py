@@ -281,7 +281,7 @@ async def run_smoke():
             by_id = {n["id"]: n for n in r.json()["flows"]}
             # columns are left-aligned: the left edge (not the centre) sits on the grid
             dbg = by_id[dbg_id]
-            for axis, v in (("x", dbg.get("x", 0) - geometry.node_size(dbg)[0] / 2), ("y", dbg.get("y"))):
+            for axis, v in (("x", dbg.get("x", 0) - geometry.node_size(dbg, {})[0] / 2), ("y", dbg.get("y"))):
                 assert isinstance(v, (int, float)) and v % 20 == 0, f"{axis} not placed on the grid: {dbg}"
             for key in ("x", "y", "w", "h"):
                 assert isinstance(by_id[grp2_id].get(key), (int, float)), f"group {key} not set: {by_id[grp2_id]}"

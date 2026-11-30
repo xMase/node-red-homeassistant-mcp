@@ -71,7 +71,7 @@ async def test_layout_check_full_order_bbox_ratio_and_empty():
 
 # ---- automatic placement ----
 def _rect(n):
-    return geometry.node_rect(n)
+    return geometry.node_rect(n, {})
 
 
 def _hit(a, b):
@@ -122,7 +122,7 @@ def test_place_new_lone_coordinate_is_placed_whole():
     flows = [{"id": "tA", "type": "tab"},
              {"id": "e", "type": "change", "z": "tA", "x": 200, "y": 100, "wires": [[]]}]
     out = layout.place_new(flows, [{"id": "n", "type": "change", "z": "tA", "y": 100, "wires": [[]]}])
-    assert not geometry._overlap(geometry.node_rect(out[0]), geometry.node_rect(flows[1]))
+    assert not geometry._overlap(geometry.node_rect(out[0], {}), geometry.node_rect(flows[1], {}))
     assert out[0]["x"] % 20 == 0 and out[0]["y"] % 20 == 0
 
 
@@ -384,7 +384,7 @@ def _col_flows(n=6, wires=(), names=None):
 
 
 def _ratio(fl):
-    b = [geometry.node_rect(n) for n in fl if n.get("type") == "group"]
+    b = [geometry.node_rect(n, {}) for n in fl if n.get("type") == "group"]
     return (max(r[2] for r in b) - min(r[0] for r in b)) / (max(r[3] for r in b) - min(r[1] for r in b))
 
 
@@ -454,9 +454,9 @@ def test_pack_respects_ungrouped_nodes():
     fl = _col_flows(4) + [{"id": "u", "type": "debug", "z": "t", "x": 100, "y": 150, "wires": []}]
     out = layout.pack_groups(fl, "t")
     assert next(n for n in out if n["id"] == "u") == next(n for n in fl if n["id"] == "u")
-    ur = geometry.node_rect(next(n for n in out if n["id"] == "u"))
+    ur = geometry.node_rect(next(n for n in out if n["id"] == "u"), {})
     for g in (n for n in out if n["type"] == "group"):
-        assert not geometry._overlap(geometry.node_rect(g), ur)
+        assert not geometry._overlap(geometry.node_rect(g, {}), ur)
 
 
 def test_pack_rechecks_block_after_shifting_past_ungrouped_bands():
@@ -752,7 +752,7 @@ async def test_decouple_link_out_clears_nested_subgroup(settings_auto):
 # ---- canvas-safe writes: no rect may start left of / above the canvas origin ----
 def _all_rects(flows, cid):
     return [r for n in flows if n.get("z") == cid and n.get("type") not in ("tab", "subflow")
-            and (r := geometry.node_rect(n))]
+            and (r := geometry.node_rect(n, {}))]
 
 
 async def test_decouple_keeps_link_in_on_canvas(settings_auto):
@@ -812,7 +812,7 @@ async def test_tidy_wide_nodes_do_not_overlap(settings_auto):
           {"id": "a", "type": "function", "z": "t", "g": "G", "name": long("a"), "x": 100, "y": 100, "wires": [["b"]]},
           {"id": "b", "type": "function", "z": "t", "g": "G", "name": long("b"), "x": 110, "y": 100, "wires": [["c"]]},
           {"id": "c", "type": "function", "z": "t", "g": "G", "name": long("c"), "x": 120, "y": 100, "wires": []}]
-    assert geometry.node_size(fl[2])[0] >= 250
+    assert geometry.node_size(fl[2], {})[0] >= 250
     _gbox(fl, "G")
     out = await _tidy_result(settings_auto, fl)
     by = {n["id"]: n for n in out}
@@ -840,7 +840,7 @@ async def test_tidy_mixed_width_gap_is_standard(settings_auto):
           {"id": "b", "type": "inject", "z": "t", "g": "G", "x": 400, "y": 100, "wires": []}]
     _gbox(fl, "G")
     out = await _tidy_result(settings_auto, fl)
-    ra, rb = (geometry.node_rect(next(n for n in out if n["id"] == i)) for i in "ab")
+    ra, rb = (geometry.node_rect(next(n for n in out if n["id"] == i), {}) for i in "ab")
     gap = layout.COL_W - geometry.NODE_W
     assert gap <= rb[0] - ra[2] < gap + geometry.GRID  # grid rounding adds less than one cell
 
@@ -857,7 +857,7 @@ async def test_tidy_half_cell_offset_keeps_columns_even(settings_auto):
     out = await _tidy_result(settings_auto, fl)
     xs = [next(n for n in out if n["id"] == i)["x"] for i in ids]
     assert [b - a for a, b in zip(xs, xs[1:])] == [layout.COL_W] * 3
-    lefts = [geometry.node_rect(next(n for n in out if n["id"] == i))[0] for i in ids]
+    lefts = [geometry.node_rect(next(n for n in out if n["id"] == i), {})[0] for i in ids]
     assert all(v % geometry.GRID == 0 for v in lefts)  # left edges, not centres, are on the grid
 
 
@@ -945,7 +945,7 @@ async def test_tidy_stray_avoids_node_below_group_stays_near(settings_auto):
 
 # ---- tidy: comments out of the columns, never widen a group ----
 def _extent(by_id, ids):
-    rs = [geometry.node_rect(by_id[i]) for i in ids]
+    rs = [geometry.node_rect(by_id[i], {}) for i in ids]
     return min(r[0] for r in rs), max(r[2] for r in rs)
 
 
@@ -964,11 +964,11 @@ async def test_tidy_comment_stacks_above_block_without_widening(settings_auto):
     c = _client(_wide_comment_flows())
     await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
     by_id = {n["id"]: n for n in c._flows}
-    kw = geometry.node_size(by_id["k"])[0]
+    kw = geometry.node_size(by_id["k"], {})[0]
     assert kw > 1000
     chain_l, chain_r = _extent(by_id, ["a", "b", "c"])
     assert all(by_id["k"]["y"] < by_id[i]["y"] for i in "abc")
-    assert abs(geometry.node_rect(by_id["k"])[0] - chain_l) <= geometry.GRID
+    assert abs(geometry.node_rect(by_id["k"], {})[0] - chain_l) <= geometry.GRID
     lo, hi = _extent(by_id, ["k", "a", "b", "c"])
     assert hi - lo == max(kw, chain_r - chain_l)
 
@@ -1135,9 +1135,9 @@ def _ragged_column(z="t", g=None):
 
 
 def _assert_left_aligned(nodes):
-    lefts = {geometry.node_rect(n)[0] for n in nodes}
+    lefts = {geometry.node_rect(n, {})[0] for n in nodes}
     assert len(lefts) == 1 and lefts.pop() % geometry.GRID == 0
-    assert len({geometry.node_size(n)[0] for n in nodes}) == 3  # widths really differ
+    assert len({geometry.node_size(n, {})[0] for n in nodes}) == 3  # widths really differ
 
 
 async def test_tidy_column_is_left_aligned(settings_auto):
@@ -1196,7 +1196,7 @@ async def test_tidy_aligns_group_boxes_not_node_bodies(settings_auto):
     await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
     got = _by(c)
     assert _gx(got, 0) == _gx(got, 1)
-    assert geometry.node_rect(got["n1a"])[0] - geometry.node_rect(got["n0a"])[0] == geometry.BUTTON_W
+    assert geometry.node_rect(got["n1a"], {})[0] - geometry.node_rect(got["n0a"], {})[0] == geometry.BUTTON_W
 
 
 async def test_tidy_alignment_keeps_a_margin_to_the_canvas_edge(settings_auto):
@@ -1205,7 +1205,7 @@ async def test_tidy_alignment_keeps_a_margin_to_the_canvas_edge(settings_auto):
     await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
     got = _by(c)
     assert _gx(got, 0) == _gx(got, 1) >= layout.MARGIN
-    assert all(geometry.node_rect(got[m])[0] % geometry.GRID == 0 for m in ("n0a", "n0b", "n1a", "n1b"))
+    assert all(geometry.node_rect(got[m], {})[0] % geometry.GRID == 0 for m in ("n0a", "n0b", "n1a", "n1b"))
 
 
 async def test_tidy_alignment_ignores_a_node_of_a_missing_group(settings_auto):
@@ -1249,7 +1249,7 @@ async def test_tidy_alignment_keeps_nodes_on_the_grid_for_a_parent_and_a_leaf_gr
     c = _client(fl)
     await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
     got = _by(c)
-    assert all(geometry.node_rect(got[m])[0] % geometry.GRID == 0 for m in ("a1", "a2", "c1"))
+    assert all(geometry.node_rect(got[m], {})[0] % geometry.GRID == 0 for m in ("a1", "a2", "c1"))
 
 
 async def test_decouple_with_a_group_whose_nodes_is_null(settings_auto):
