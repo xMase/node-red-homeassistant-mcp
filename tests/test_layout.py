@@ -1,5 +1,6 @@
 # tests/test_layout.py
 import copy
+import math
 
 import pytest
 
@@ -1400,3 +1401,46 @@ async def test_tidy_moves_ungrouped_chain_as_one(settings_auto):
     d = {(got[i]["x"] - before[i]["x"], got[i]["y"] - before[i]["y"]) for i in ids}
     assert len(d) == 1 and next(iter(d))[1] > 0  # one shift for the whole chain, and it moved
     assert not [f for f in geometry.lint(c._flows, "t") if f["code"] in ("stray-in-group", "node-overlap")]
+
+
+def _rel(ns):
+    return layout._relative_positions(ns, {n["id"]: n for n in ns})
+
+
+def _left(p, ns, i):
+    return p[i][0] - geometry.node_size(next(n for n in ns if n["id"] == i), {})[0] // 2
+
+
+def _col_step(n):  # distance from a column's left edge to the next one when `n` is its widest node
+    return geometry.GRID * math.ceil((geometry.node_size(n, {})[0] + layout.COL_W - geometry.NODE_W) / geometry.GRID)
+
+
+def _sink_nodes(extra_wires=None):
+    """a -> b -> c, a -> s (wide sink, row 1); `extra_wires` adds wires to the named nodes."""
+    w = {"a": ["b", "s"], "b": ["c"], "s": None, "c": None, **(extra_wires or {})}
+    return [{"id": i, "type": "change", "name": "w" * 40 if i == "s" else "x", "z": "t",
+             "wires": [t] if t else []} for i, t in w.items()]
+
+
+def test_sink_with_free_rows_does_not_widen_its_column():
+    p = _rel(_sink_nodes())
+    assert p["s"][1] > 0 and p["b"][1] == p["c"][1] == 0
+    assert p["c"][0] - p["b"][0] == 180  # s overhangs: the b -> c gap stays the normal column gap
+
+
+def test_sink_widens_its_column_when_a_later_node_shares_its_rows():
+    ns = _sink_nodes({"b": ["c", "d"], "d": None})  # d sits in column 2 on s's row
+    p = _rel(ns)
+    s = ns[2]
+    assert p["d"][1] == p["s"][1]
+    assert _left(p, ns, "d") - _left(p, ns, "s") == _col_step(s)
+
+
+def test_sink_widens_its_column_when_a_back_edge_wire_covers_its_rows():
+    # e -> {a, s, g}; g -> b -> c -> g (c -> g is a back edge). g (col 1, row 2) -> b (col 2, row 0)
+    # spans s's row 1, so s widens column 1 although no node right of it sits on its rows.
+    ns = [{"id": i, "type": "change", "name": "w" * 40 if i == "s" else "x", "z": "t", "wires": [t]}
+          for i, t in (("e", ["a", "s", "g"]), ("a", []), ("s", []), ("g", ["b"]), ("b", ["c"]), ("c", ["g"]))]
+    assert layout.columns(ns) == {"e": 0, "a": 1, "s": 1, "g": 1, "b": 2, "c": 3}
+    p = _rel(ns)
+    assert _left(p, ns, "b") - _left(p, ns, "s") == _col_step(ns[2])

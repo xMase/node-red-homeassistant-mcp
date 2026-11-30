@@ -64,6 +64,20 @@ Cause 2: stray-out and `_push_level` move each ungrouped node by its own dy, so 
 - Tests: two parallel chains with fan-out in one group keep one band each (no y interleave); an ungrouped chain
   partly covered by a growing group moves as a whole (same dy for every node).
 
+## T5 — D5: a sink overhangs its column when its rows are free
+
+Born in `layout._relative_positions`: a column's width is the max over all its members, sinks included (nodes with
+no output wire), so the widest sink of any band sets the gap for every band (columns are shared). UTA Thermostats:
+a 360 px sink of another band left a 300 px empty wire Termostat -> set flow (hand layout: 40 px).
+
+- Rows first (y does not depend on column widths), then widths. A node with no output wire at all does not widen
+  its column when no node of its band in a later column, and no wire of its band that crosses its column's right
+  edge, overlaps its rows (+- one grid cell). Otherwise it widens the column as today.
+- Spec line to update: `2026-11-10-layout-editing-readonly-design.md` (still says `x = col * 180`).
+- Tests: a wide sink with free rows to its right does not widen its column (next column 180 px after its
+  neighbour); with a later-column node on its rows it does; a back edge of its band that crosses its column on its
+  rows makes it widen too.
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA

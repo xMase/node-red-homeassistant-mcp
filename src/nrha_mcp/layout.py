@@ -127,22 +127,16 @@ def _components(nodes: list[dict]) -> list[list[dict]]:
 def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, tuple[int, int]]:
     """Node centres by wire depth, spaced by real node size. Nodes of a column are left-aligned:
     column left edges and row steps are whole grid cells, so one snapped shift keeps every left
-    edge on the grid and equal within its column (centres may sit at 10 mod 20)."""
+    edge on the grid and equal within its column (centres may sit at 10 mod 20). A sink (no output
+    wire) widens its column only when a node or wire of its band to the right shares its rows."""
     cols = columns(nodes)
     size = {n["id"]: geometry.node_size(n, by_id) for n in nodes}
     step = lambda d: geometry.GRID * math.ceil(d / geometry.GRID)
-    width: dict[int, int] = {}
-    for n in nodes:
-        c = cols[n["id"]]
-        width[c] = max(width.get(c, 0), size[n["id"]][0])
-    left: dict[int, int] = {}
-    prev = None
-    for c in sorted(width):
-        left[c] = 0 if prev is None else left[prev] + step(width[prev] + COL_W - geometry.NODE_W)
-        prev = c
-    out = {}
-    low = None  # lowest edge of the bands above
-    for comp in _components(nodes):  # one band per wire-connected component, stacked in input order
+    ids = set(size)
+    succ = {n["id"]: [t for out in n.get("wires") or [] for t in out or [] if t in ids] for n in nodes}
+    ys, band = {}, {}
+    low = None  # lowest edge of the bands above; rows first: y does not depend on column widths
+    for k, comp in enumerate(_components(nodes)):  # one band per wire-connected component, stacked in input order
         bottom: dict[int, tuple[int, int]] = {}  # column -> (last centre y, its height)
         firsts = {cols[n["id"]]: size[n["id"]][1] for n in reversed(comp)}  # column -> first-row height
         top = 0 if low is None else step(low + ROW_H - geometry.NODE_H + max(firsts.values()) / 2)
@@ -150,9 +144,33 @@ def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, 
             c, h = cols[n["id"]], size[n["id"]][1]
             y = top if c not in bottom else bottom[c][0] + step(bottom[c][1] / 2 + ROW_H - geometry.NODE_H + h / 2)
             bottom[c] = (y, h)
-            out[n["id"]] = (left[c] + size[n["id"]][0] // 2, y)
-        low = max(out[n["id"]][1] + size[n["id"]][1] / 2 for n in comp)
-    return out
+            ys[n["id"]], band[n["id"]] = y, k
+        low = max(ys[n["id"]] + size[n["id"]][1] / 2 for n in comp)
+
+    def span(i):
+        return ys[i] - size[i][1] / 2, ys[i] + size[i][1] / 2
+
+    def overhangs(i):  # a sink whose rows are free right of its column: its width needs no column room
+        c, (top, bot) = cols[i], span(i)
+        hit = lambda a, b: a < bot + geometry.GRID and b > top - geometry.GRID
+        mates = [j for j in ids if band[j] == band[i]]
+        if any(cols[j] > c and hit(*span(j)) for j in mates):
+            return False
+        return not any((cols[s] <= c) != (cols[t] <= c)
+                       and hit(min(span(s)[0], span(t)[0]), max(span(s)[1], span(t)[1]))
+                       for s in mates for t in succ[s])
+
+    width: dict[int, int] = {}
+    for n in nodes:
+        c = cols[n["id"]]
+        own = 0 if not any(n.get("wires") or []) and overhangs(n["id"]) else size[n["id"]][0]
+        width[c] = max(width.get(c, 0), own)
+    left: dict[int, int] = {}
+    prev = None
+    for c in sorted(width):
+        left[c] = 0 if prev is None else left[prev] + step(width[prev] + COL_W - geometry.NODE_W)
+        prev = c
+    return {n["id"]: (left[cols[n["id"]]] + size[n["id"]][0] // 2, ys[n["id"]]) for n in nodes}
 
 
 def _block_box(nodes: list[dict], grouped: bool, by_id: dict[str, dict]) -> tuple:

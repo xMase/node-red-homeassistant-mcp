@@ -95,7 +95,7 @@ the deploy gate like every other mutator (pure `rebuild(flows)` closure handed t
 - Assign a **column** per node = longest-path depth from any source (topological rank);
   nodes with no inputs start at column 0.
 - One band per wire-connected component, bands stacked top→bottom in input order (2026-11-30); within a column inside a band, stack nodes top→bottom in a stable order (by existing `y`, then id). Ungrouped components move as one item.
-- Coordinates: `x = X0 + col * COL_W` (≈180), `y = Y0 + row * ROW_H` (≈80), snapped to a
+- Coordinates: `x = X0 + col * COL_W` (≈180; since 2026-11-30 column left edges follow the column widths, see the 2026-11-10 spec), `y = Y0 + row * ROW_H` (≈80), snapped to a
   20px grid. Constants match the Part-A guidance so manual and automatic layout agree.
 - Cycles (Node-RED allows feedback wires): break by ignoring back-edges when ranking;
   log/return a note that a cycle was detected.
