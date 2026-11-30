@@ -121,6 +121,22 @@ tests of such fixtures. Instead the server instructions, the `nr_tidy_layout` do
 tidy re-lays out clean groups too, that after a clean check it runs only when the user asks, and that `group`
 keeps hand-laid groups as they are.
 
+## T9 — D9: a stray chain stays just below the group that covered it
+
+Cause: the stray-out in `layout.tidy_layout` called `_settle_below` against `taken`, which held every group of the
+tab, so a covered chain slid through all of them. The UTA climate chain of 10 nodes walked from y 1860 to 4220-4360,
+below the last group. Two more faults: the T4 rewrite of `_push_level` swept by (x, y) of the current rect, not by
+(y, x, id) as the spec says; and the top-level push ran only after a new group-overlap, so a stray landing on
+content below was not resolved. User chose the recommended fix (2026-11-30).
+
+- `tidy_layout` stray-out: `taken = []`; a moved component settles only against components moved before it.
+- `_repack_overlaps`: the top-level `_push_level` always runs (it moves only pairs that newly collide or got deeper).
+- `_push_level`: sweep by (y, x, id) of the item's rect in `before` (current rect for items with none).
+- Test: an ungrouped chain covered by a group stays just below it, the groups below are pushed down, the chain keeps
+  its order. The asserts of `test_tidy_strays_do_not_overlap_each_other` and
+  `test_tidy_strays_settle_against_settled_strays_only` could never fail (`_codes` drops findings that include the
+  group id); they now check stray-in-group findings that touch the strays.
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA

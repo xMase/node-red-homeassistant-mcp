@@ -914,7 +914,8 @@ async def test_tidy_strays_do_not_overlap_each_other(settings_auto):
     c = _client(fl)
     await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
     assert not _codes(c._flows, "node-overlap", ("s1", "s2"))
-    assert not _codes(c._flows, "stray-in-group", ("s1", "s2"))
+    assert not [f for f in geometry.lint(c._flows, "t")
+                if f["code"] == "stray-in-group" and set(f["ids"]) & set(("s1", "s2"))]  # ids include the group
 
 
 async def test_tidy_strays_settle_against_settled_strays_only(settings_auto):
@@ -925,7 +926,8 @@ async def test_tidy_strays_settle_against_settled_strays_only(settings_auto):
     await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
     got = {n["id"]: n for n in c._flows}
     assert not _codes(c._flows, "node-overlap", ("s1", "s2", "s3"))
-    assert not _codes(c._flows, "stray-in-group", ("s1", "s2", "s3"))
+    assert not [f for f in geometry.lint(c._flows, "t")
+                if f["code"] == "stray-in-group" and set(f["ids"]) & set(("s1", "s2", "s3"))]  # ids include the group
     assert got["s1"]["y"] == got["s3"]["y"] < got["s2"]["y"]  # two rows, not three
 
 
@@ -1484,3 +1486,23 @@ def test_sink_one_lane_step_off_a_skipping_wire_does_not_widen_its_column():
     p = _rel(ns)
     assert (p["m"][1], p["t"][1], p["k"][1]) == (-40, 0, 40)
     assert _left(p, ns, "t") - _left(p, ns, "m") == _col_step(ns[1])
+
+
+async def test_tidy_stray_chain_stays_just_below_its_group_and_pushes_the_groups_below(settings_auto):
+    fl = _tidy_flows()  # G: one row of three
+    _stack_grp(fl, "G2", ["g2a"], 100, 200, "Below")
+    _stack_grp(fl, "G3", ["g3a"], 100, 500, "Last")
+    fl += [{"id": f"s{i}", "type": "debug", "z": "t", "x": 100 + 100 * i, "y": 100, "wires": [[f"s{i + 1}"]] if i < 3 else []}
+           for i in (1, 2, 3)]  # an ungrouped chain lying inside G's box
+    old = {n["id"]: dict(n) for n in fl}
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    g, g2, g3 = ((got[i]["x"], got[i]["y"], got[i]["x"] + got[i]["w"], got[i]["y"] + got[i]["h"])
+                 for i in ("G", "G2", "G3"))
+    chain = [_rect(got[i]) for i in ("s1", "s2", "s3")]
+    top, bottom = min(r[1] for r in chain), max(r[3] for r in chain)
+    assert g[3] <= top and top - g[3] <= 2 * layout.MARGIN  # just below G, not below the last group
+    assert bottom <= g2[1] <= g3[1] and g2[1] > old["G2"]["y"]  # the groups below made room
+    assert got["s1"]["x"] < got["s2"]["x"] < got["s3"]["x"] or got["s1"]["y"] < got["s2"]["y"] < got["s3"]["y"]
+    assert not _codes(c._flows, "node-overlap", ("s1", "s2", "s3"))

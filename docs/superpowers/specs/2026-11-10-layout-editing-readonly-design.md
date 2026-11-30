@@ -189,7 +189,8 @@ groups in scope are sorted by left edge and clustered (a cluster grows while a g
 40 px of the cluster's first `x`); each cluster takes its most frequent `x` (ties: the smallest), and a
 group that moves shifts all its descendants by the same `dx` (only `x` changes). A call limited to one
 group aligns nothing. Then move stray nodes (nodes inside a foreign group
-box) just outside it. Ungrouped nodes are otherwise not moved.
+box) just outside it; a stray (or an ungrouped chain) settles only against the strays moved before it, so it
+stays just below its group and the push below makes room (2026-11-30). Ungrouped nodes are otherwise not moved.
 
 **`nr_arrange_groups(flow, order="connected", columns=None, confirm=False)`** — repack the top-level
 groups of a tab/subflow into columns (each group into the currently shortest column; column count chosen
@@ -212,8 +213,9 @@ uses it when a cross-group wire is long and crosses other groups (guidance text,
 result has a new `group-overlap`, they resolve it inside the same `rebuild` by pushing content down
 (2026-11-11; this replaces the earlier repack with the `nr_arrange_groups` algorithm, which moved
 every group of the tab). Nested siblings go first (innermost parent first, then the parent is refitted),
-then the top level. Items of a level are its groups plus its ungrouped nodes; they are swept by
-(y, x, id). An item that collides with an already placed item (gap 40 px between two groups, 20 px
+then the top level; the top-level push always runs, since it moves only pairs that newly collide or got
+deeper (2026-11-30). Items of a level are its groups plus its ungrouped nodes; they are swept by
+(y, x, id) of their rect before the change, the current rect for new items (2026-11-30). An item that collides with an already placed item (gap 40 px between two groups, 20 px
 otherwise) moves down, with all its descendants, by the smallest multiple of 20 px that clears it; only
 `y` changes. A pair that already overlapped in the input is left alone unless it got deeper. The gate
 therefore never refuses them for an overlap they caused, and the rest of the arrangement stays put. `nr_tidy_layout` skips groups that contain a nested group (it tidies the children) and

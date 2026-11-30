@@ -511,7 +511,12 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
              and parent(n) == pid and rect(n) and (pid is not None or n["type"] == "group")]
     if pid is None:
         items += [(c[0], c) for c in _ungrouped_components(result, cid, by_id)]
-    items.sort(key=lambda it: (*union(map(rect, it[1]))[:2], it[0]["id"]))
+    def row(it):  # the user's rows: the rect in `before`, else the current one
+        mem = it[1]
+        r = union([old.get(m["id"]) for m in mem]) if all(old.get(m["id"]) for m in mem) else union(map(rect, mem))
+        return r[1], r[0], it[0]["id"]
+
+    items.sort(key=row)
 
     def near(a, b, gap):
         return geometry._overlap((a[0] - gap, a[1] - gap, a[2] + gap, a[3] + gap), b)
@@ -557,7 +562,6 @@ def _repack_overlaps(before: list[dict], result: list[dict], cid: str) -> list[d
     parents = sorted({g["g"] for g in by_id.values() if g.get("type") == "group" and g.get("g")
                       and g.get("z") == cid},
                      key=lambda p: -len(geometry._chain(by_id, p)))  # innermost first
-    pushed = False
     for pid in parents:
         kids = {k["id"] for k in by_id.values() if k.get("type") == "group" and k.get("g") == pid}
         if any(f["code"] == "group-overlap" and set(f["ids"]) <= kids
@@ -565,10 +569,8 @@ def _repack_overlaps(before: list[dict], result: list[dict], cid: str) -> list[d
             _push_level(before, result, cid, pid)
             result = geometry.refit(result, {pid})
             by_id = {n["id"]: n for n in result if "id" in n}
-            pushed = True
-    # a parent grown by a nested push can cover what lies below it even without a new group-overlap
-    if pushed or any(f["code"] == "group-overlap" for f in geometry.new_findings(before, result)):
-        _push_level(before, result, cid, None)
+    # a grown group or a moved stray can cover what lies below it even without a new group-overlap
+    _push_level(before, result, cid, None)
     return result
 
 
@@ -627,7 +629,6 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
                 g = by_id[gid]
                 bottoms[nid] = max(bottoms.get(nid, g["y"] + g["h"]), g["y"] + g["h"])
         comps = [c for c in _ungrouped_components(result, cid, by_id) if any(m["id"] in bottoms for m in c)]
-        moving = {m["id"] for c in comps for m in c}
         for c in comps:  # an ungrouped chain moves as one: top of the component below its lowest covering group
             ref = min(c, key=lambda m: (geometry.node_rect(m, by_id)[1], m["id"]))
             floor = max(b for m in c if (b := bottoms.get(m["id"])) is not None)
@@ -635,8 +636,7 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
             dx = _snap(ref["x"]) - ref["x"]
             for m in c:
                 m["x"], m["y"] = m["x"] + dx, m["y"] + dy
-        taken = [r for o in result if o.get("z") == cid and o.get("id") not in moving
-                 and (r := geometry.node_rect(o, by_id)) is not None]
+        taken = []  # only components moved before: what lies below makes room in _repack_overlaps
         for c in sorted(comps, key=lambda c: min((m["y"], m["x"], m["id"]) for m in c)):
             _settle_below(c, taken, by_id)  # each settled component becomes an obstacle for the next
             taken += [geometry.node_rect(m, by_id) for m in c]
