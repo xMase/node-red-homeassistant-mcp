@@ -175,6 +175,20 @@ group of the tab. User choice 2026-11-30.
 - Spec: the tidy paragraph now says refit covers only the groups in scope and their ancestors.
 - Test: `test_tidy_one_group_leaves_other_groups_unchanged` (B with an estimated width, C 50 px right of B).
 
+## T13 — F3: the push leaves a side neighbour that does not overlap
+
+Observed: a grown group made its side neighbour jump below it although nothing overlapped (a gap under 40 px
+only). Born in `layout._push_level`: the gutter test (`worse(gap)`) ran for every pair, but the push can only move
+down, so a side pair within the gutter was "cleared" by jumping under the grown group. Exposed by T9's always-on
+push; the gutter rule dates from 270bc1b. User choice 2026-11-30.
+
+- `_push_level`: `worse(gap)` counts only when the x spans overlap (one item above the other); otherwise only
+  `worse(0)` (a real overlap) moves the item.
+- Spec: sweep sentence now says the gap applies to an item above or below. The `nr_tidy_layout` and
+  `nr_decouple_groups` docstrings do not state the gap: unchanged.
+- Tests: `test_tidy_growth_leaves_a_side_neighbour_it_does_not_overlap` (fails before) and
+  `test_tidy_growth_pushes_a_neighbour_below_within_gutter` (guards the stacked case).
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA

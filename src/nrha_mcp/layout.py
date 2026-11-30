@@ -540,7 +540,8 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
                     return near(rn, ro, g) and not (bn and bo and near(bn, bo, g)
                                                     and depth(rn, ro) <= depth(bn, bo) + geometry.GRID)
 
-                if worse(0) or worse(gap):
+                # the gap counts only for an item above or below; side by side they collide on a real overlap
+                if worse(0) or (rn[0] < ro[2] and ro[0] < rn[2] and worse(gap)):
                     hits.append((ro[3] + gap, rn[1]))
             if not hits:
                 break

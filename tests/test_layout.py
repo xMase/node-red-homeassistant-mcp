@@ -1536,3 +1536,40 @@ async def test_tidy_one_group_leaves_other_groups_unchanged(settings_auto):
     got = _by(c)
     for i in ("B", "b1", "C", "c1"):
         assert got[i] == by[i], i
+
+
+async def test_tidy_growth_leaves_a_side_neighbour_it_does_not_overlap(settings_auto):
+    # A widens towards C beside it and ends nearer than GUTTER, without overlap: C stays where it is
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "A", "type": "group", "z": "t", "nodes": ["a1", "a2"]},
+          {"id": "a1", "type": "inject", "name": "a1", "z": "t", "g": "A", "x": 100, "y": 100, "wires": [["a2"]]},
+          {"id": "a2", "type": "debug", "name": "a2", "z": "t", "g": "A", "x": 220, "y": 100, "wires": []},
+          {"id": "C", "type": "group", "z": "t", "nodes": ["c1"]},
+          {"id": "c1", "type": "debug", "name": "c1", "z": "t", "g": "C", "x": 520, "y": 100, "wires": []}]
+    _gbox(fl, "A"); _gbox(fl, "C")
+    old = {n["id"]: dict(n) for n in fl}
+    c = FakeNRClient(flows=fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", group="A", confirm=True)
+    got = _by(c)
+    gap = got["C"]["x"] - (got["A"]["x"] + got["A"]["w"])
+    assert 0 <= gap < layout.GUTTER, gap  # the fixture must bring A within GUTTER of C
+    assert got["C"]["y"] == old["C"]["y"]
+
+
+async def test_tidy_growth_pushes_a_neighbour_below_within_gutter(settings_auto):
+    # A gets taller and ends nearer than GUTTER above C, without overlap: C moves down to GUTTER
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "A", "type": "group", "z": "t", "nodes": ["a1", "a2", "a3"]},
+          {"id": "a1", "type": "inject", "name": "a1", "z": "t", "g": "A", "x": 100, "y": 100, "wires": [["a2", "a3"]]},
+          {"id": "a2", "type": "debug", "name": "a2", "z": "t", "g": "A", "x": 300, "y": 100, "wires": []},
+          {"id": "a3", "type": "debug", "name": "a3", "z": "t", "g": "A", "x": 300, "y": 100, "wires": []},
+          {"id": "C", "type": "group", "z": "t", "nodes": ["c1"]},
+          {"id": "c1", "type": "debug", "name": "c1", "z": "t", "g": "C", "x": 200, "y": 0, "wires": []}]
+    _gbox(fl, "A")
+    by = {n["id"]: n for n in fl}
+    by["c1"]["y"] = by["A"]["y"] + by["A"]["h"] + 90  # C below A, well apart before tidy
+    _gbox(fl, "C")
+    c = FakeNRClient(flows=fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", group="A", confirm=True)
+    got = _by(c)
+    assert got["C"]["y"] - (got["A"]["y"] + got["A"]["h"]) >= layout.GUTTER
