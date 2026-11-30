@@ -274,3 +274,11 @@ def test_width_known():
     assert width_known({"type": "subflow:sf"}, by_id)
     assert not width_known({"type": "subflow:sf"}, {})
     assert not width_known({"type": "server-state-changed"}, by_id)
+
+
+def test_groups_to_refit_member_size_change_without_member_edit():
+    before = _sf_flows(def_name="Sensor") + [_grp("G", 0, 0, 300, 100, nodes=["i"])]
+    before[-2]["g"] = "G"
+    after = copy.deepcopy(before)
+    after[1]["name"] = "A much longer subflow name"  # only the definition changed
+    assert groups_to_refit(before, after) == {"G"}

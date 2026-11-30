@@ -137,6 +137,18 @@ content below was not resolved. User chose the recommended fix (2026-11-30).
   `test_tidy_strays_settle_against_settled_strays_only` could never fail (`_codes` drops findings that include the
   group id); they now check stray-in-group findings that touch the strays.
 
+## T10 — F4: a member's size change refits its group
+
+Observed: renaming only a subflow definition left the group box of its unnamed instances stale. A longer name made
+the gate refuse with a misleading "drop x/y/w/h" hint; a shorter name left the box too wide. Born in T2: an unnamed
+instance's size now depends on its definition (name, `in`), but `groups_to_refit` watched only the member's own
+fields. User choice 2026-11-30: refit also when `node_size` of a member changes.
+
+- `geometry.groups_to_refit`: `_sig(o) != _sig(n) or node_size(o, old) != node_size(n, new)`.
+- Spec: refit triggers sentence (2026-11-10 layout editing design, step 2).
+- Tests: `test_groups_to_refit_member_size_change_without_member_edit` (geometry) and
+  `test_renaming_a_subflow_definition_refits_groups_of_its_unnamed_instances` (edit, longer and shorter name).
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA

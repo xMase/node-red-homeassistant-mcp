@@ -183,7 +183,7 @@ def groups_to_refit(before: list[dict], after: list[dict]) -> set[str]:
             elif list(o.get("nodes") or []) != list(n.get("nodes") or []):
                 hit.add(n["id"])
         g, o = n.get("g"), old.get(n["id"])
-        if o and g in new and _sig(o) != _sig(n):
+        if o and g in new and (_sig(o) != _sig(n) or node_size(o, old) != node_size(n, new)):
             hit.add(g)
         if o and o.get("g") != g:  # re-parented: both groups change
             hit.update(x for x in (g, o.get("g")) if x in new)

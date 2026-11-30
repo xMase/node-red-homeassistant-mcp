@@ -350,3 +350,25 @@ async def test_create_nodes_wide_node_joins_inside_the_group_box(settings_auto, 
     posted = {n["id"]: n for n in client.post_calls[-1][0]}
     assert geometry._inside(geometry.node_rect(posted["c"], {}), box)  # whole node, not only its centre
     assert geometry.node_rect(posted["G"], {}) == box
+
+
+class _NoSnapshot:
+    def snapshot(self, flows, label):
+        return "/x"
+
+
+@pytest.mark.parametrize("renames", [["A much longer subflow name"], ["A much longer subflow name", "X"]])
+async def test_renaming_a_subflow_definition_refits_groups_of_its_unnamed_instances(renames, settings_auto):
+    from nrha_mcp import geometry
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "sf", "type": "subflow", "name": "H", "in": [{}], "out": [{}]},
+          {"id": "G", "type": "group", "z": "t", "name": "G", "nodes": ["i"]},
+          {"id": "i", "type": "subflow:sf", "z": "t", "g": "G", "x": 200, "y": 100, "wires": [[]]}]
+    client = FakeNRClient(flows=geometry.refit(fl, {"G"}))
+    for name in renames:
+        r = await edit.safe_deploy(client, _NoSnapshot(), settings_auto, node_id="sf",
+                                   fields={"name": name}, confirm=True)
+        assert r["deployed"], r
+    by = {n["id"]: n for n in client._flows}
+    b = geometry.member_box(by, by["G"])
+    assert (by["G"]["x"], by["G"]["y"], by["G"]["w"], by["G"]["h"]) == (b[0], b[1], b[2] - b[0], b[3] - b[1])
