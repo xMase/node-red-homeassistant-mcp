@@ -295,6 +295,23 @@ def test_groups_to_refit_rigid_move_is_not_stale():
     assert groups_to_refit(before, after) == {"A"}
 
 
+def test_groups_to_refit_partial_move_is_stale():
+    # box and one member moved, the other member stayed: not a whole-group move
+    before = [_grp("A", 0, 0, 300, 100, nodes=["n", "m"]), _fn("n", 100, 50, g="A"), _fn("m", 30, 50, g="A")]
+    after = copy.deepcopy(before)
+    after[0]["x"] += 100
+    after[1]["x"] += 100
+    assert groups_to_refit(before, after) == {"A"}
+    # nested: parent and child group moved, the child's member stayed
+    before = [_grp("P", 0, 0, 400, 200, nodes=["C"]), _grp("C", 10, 10, 300, 100, nodes=["k"]),
+              _fn("k", 100, 50, g="C")]
+    before[1]["g"] = "P"
+    after = copy.deepcopy(before)
+    after[0]["x"] += 40
+    after[1]["x"] += 40
+    assert "P" in groups_to_refit(before, after)
+
+
 def test_groups_to_refit_rigid_move_with_size_change_is_stale():
     before = _sf_flows(def_name="Sensor") + [_grp("G", 0, 0, 300, 100, nodes=["i"])]
     before[-2]["g"] = "G"

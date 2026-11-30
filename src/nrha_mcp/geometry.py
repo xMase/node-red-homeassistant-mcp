@@ -172,17 +172,24 @@ def _sig(n: dict) -> tuple:
 def groups_to_refit(before: list[dict], after: list[dict]) -> set[str]:
     """Groups in `after` whose box may be stale, plus all their ancestor groups.
 
-    A group whose box only moved (same w/h) is not stale when every changed member is its old self
-    shifted by the same (dx, dy) with an unchanged size: the editor keeps the box of a group moved whole.
+    A group whose box only moved (same w/h) is not stale when every member moved with it by the same
+    (dx, dy) and kept its size: the editor keeps the box of a group moved whole.
     """
     old = {n["id"]: n for n in before if "id" in n}
     new = {n["id"]: n for n in after if "id" in n}
-    shift = {}  # group id -> (dx, dy) when only its x/y changed
+
+    def moved_whole(gid, d):
+        return all(_num(o.get("x")) and _num(o.get("y")) and (m.get("x"), m.get("y")) == (o["x"] + d[0], o["y"] + d[1])
+                   for m in new.values() if m.get("g") == gid and (o := old.get(m["id"])))
+
+    shift = {}  # group id -> (dx, dy) when the group and all its members moved by it
     for n in new.values():
         o = old.get(n["id"])
         if n.get("type") == "group" and o and node_rect(o, old) and node_rect(n, new) \
                 and (o["w"], o["h"]) == (n["w"], n["h"]):
-            shift[n["id"]] = (n["x"] - o["x"], n["y"] - o["y"])
+            d = (n["x"] - o["x"], n["y"] - o["y"])
+            if moved_whole(n["id"], d):
+                shift[n["id"]] = d
     hit = set()
     for n in new.values():
         if n.get("type") == "group":
@@ -195,9 +202,9 @@ def groups_to_refit(before: list[dict], after: list[dict]) -> set[str]:
         g, o = n.get("g"), old.get(n["id"])
         if o and g in new and (_sig(o) != _sig(n) or node_size(o, old) != node_size(n, new)):
             d = shift.get(g)
-            rigid = d and _num(o.get("x")) and _num(o.get("y")) \
-                and _sig({**o, "x": o["x"] + d[0], "y": o["y"] + d[1]}) == _sig(n) \
-                and node_size(o, old) == node_size(n, new)
+            rigid = d and _sig({**o, "x": o["x"] + d[0], "y": o["y"] + d[1]}) == _sig(n) \
+                and node_size(o, old) == node_size(n, new) \
+                and (n.get("type") != "group" or n["id"] in shift)  # a nested group must have moved whole too
             if not rigid:
                 hit.add(g)
         if o and o.get("g") != g:  # re-parented: both groups change

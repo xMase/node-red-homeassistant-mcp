@@ -156,13 +156,15 @@ estimated width (522 -> 402), breaking the T3 promise "not refitted". Born in `g
 x/y marks the group stale, even when box and members moved together. The editor keeps the box of a group moved as
 a whole (red.js:30210-30212). User choice 2026-11-30.
 
-- `geometry.groups_to_refit`: a group whose box changed only x/y (same w/h) is not stale when every changed member
-  is its old self shifted by the same (dx, dy) and its size is unchanged (a rigid move does not hide a size
+- `geometry.groups_to_refit`: a group whose box changed only x/y (same w/h) is not stale when every member moved
+  with it by the same (dx, dy) and its size is unchanged (a rigid move does not hide a size
   change; numeric x/y guarded). Nested child groups move with the parent through the same shift map.
 - F6: `test_tidy_skips_group_with_unmeasured_member` and `test_unmeasured_group_moves_whole_with_alignment` could
   not catch this (fixture box equalled the estimate; the second checked x only). U's stored w is now 120 px wider
-  than the estimate and both tests assert w/h.
-- Tests: `test_groups_to_refit_rigid_move_is_not_stale`, `..._rigid_move_with_size_change_is_stale` (geometry);
+  than the estimate and both tests assert w/h; only the align test fails on the old code (in the skip test U does
+  not move).
+- Tests: `test_groups_to_refit_rigid_move_is_not_stale`, `..._rigid_move_with_size_change_is_stale`,
+  `..._partial_move_is_stale` (geometry: box and one member moved, another stayed);
   the hardened align test fails on the old code.
 
 ## T12 — F2: tidy of one group leaves the other groups unchanged
