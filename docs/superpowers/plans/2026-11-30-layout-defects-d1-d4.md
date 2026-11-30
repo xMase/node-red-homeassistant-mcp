@@ -1,0 +1,72 @@
+# Layout defects D1–D4 (2026-11-30)
+
+Source: user decisions on 2026-11-30 after unbiased analyses (`.tmp/analysis/d1..d4/report.md`, local only).
+Branch `fix/layout-defects`. Tool count stays 39. No production writes. Order: T1 (independent), then T2 → T3 → T4
+(T3 needs T2's label rule; T4 touches the same layout code).
+
+## T1 — D4: a no-op write deploys nothing
+
+Born at `deploy.commit`: the diff is computed but never asked whether proposed differs from flows; it always
+snapshots, POSTs and returns `deployed: true` (also on the 409 retry path).
+
+- In `commit`, after each `if refusal:` (first pass and 409 retry), `if proposed == flows:` return
+  `{"deployed": False, "changed": False, "summary": summary, "message": "No changes: the flows already match.", **extra}`.
+  Exact list equality, not an empty `diff_flows` (the diff ignores order; a tab reorder is a real change).
+  The check comes before the propose branch, so a no-op preview does not say "re-call with confirm=true".
+- Callers that read `rev`/`backup`/`deployed_at` from the result must not break on the no-op dict.
+- Tests: the two placeholder tests in `tests/test_deploy.py` that use an identity rebuild get a real change;
+  new tests: no-op in propose mode, no-op with confirm (no POST, no backup), tab reorder still deploys,
+  no-op on the 409 retry, second tidy run writes no backup.
+- Docs: README "How the safety model works", CLAUDE.md deploy-gate section, `commit` docstring.
+
+## T2 — D1: an unnamed subflow instance is sized from its definition
+
+Born at `geometry.node_size`: `label = name or type`. The editor draws `this.name || <subflow definition>.name`
+and gives the instance `inputs = len(definition.in)` (Node-RED 5.0.10 `red.js:5818-5821`). The definition
+(`type: "subflow"`, same id) is in the same flows array, but `node_size(node)` cannot see it.
+
+- One label rule in geometry, used by `node_size` and by `layout._label`: for `type == "subflow:<id>"`,
+  label = name or `by_id[<id>]["name"]`, has-inputs = `len(def["in"]) > 0`; without a definition, today's behaviour.
+- `node_size` / `node_rect` take `by_id` as a required parameter; every call site passes it.
+- Tests in `tests/test_geometry.py`: unnamed instance width = width of its definition name; inputs from `def.in`;
+  missing definition falls back; lint gives no group-escape for an instance that fits with its real label.
+
+## T3 — D3: tidy leaves out groups it cannot measure
+
+Born at the same line: an unnamed node with a computed editor label (HA entity, MQTT topic, `set flow.x`) gets a
+width guessed from its type and returned as a sure number. Reopens the 2026-11-11 decision "unnamed widths =
+docstring note only" (user agreed 2026-11-30).
+
+- `geometry.width_known(node, by_id)`: true for a node with a name, a hidden label (the `l: false` / link branch of
+  `node_size`), a junction, and an unnamed subflow instance whose definition is in `by_id`.
+- `tidy_layout`: a group in scope with a direct non-group member whose width is not known is not re-laid out and
+  not refitted by the tidy; its relative layout stays as it is. Result key `skipped_unmeasured: [group ids]`, next to
+  `skipped_nested_parents` (same skip path).
+- `layout_check`: result lists `estimated_width: [node ids]` (placed flow nodes whose width is not known).
+- Docs: replace the "unnamed node" note in the `nr_tidy_layout` docstring; `nr_layout_check` docstring; README.
+- Tests: a group with an unnamed `server-state-changed` member is skipped and unchanged; a fully named group is
+  tidied; layout_check lists the estimated ids. Existing tidy tests with unnamed nodes get names in the fixture.
+
+## T4 — D2: one band per wire-connected component; ungrouped components move as one
+
+Cause 1, born in `layout._relative_positions`: wires decide only the column; y comes from one cursor per column, so
+parallel chains in one group interleave (UTA Thermostats: 28 wire crossings after tidy, 0 before).
+Cause 2: stray-out and `_push_level` move each ungrouped node by its own dy, so an ungrouped chain splits.
+
+- `_relative_positions`: columns and x as today (computed over all nodes); nodes split into wire-connected
+  components (order: first member in input order — tidy passes members sorted by current y, so the user's order of
+  rows stays); per component the column cursors restart below the previous component. The gap uses the tallest node
+  of the band above and the first-row height of the next band.
+- Stray-out in `tidy_layout` and `_push_level` (top level): an ungrouped wire-connected component moves as one item,
+  with one dy and its union rect.
+- Spec lines to update: `2026-11-10-layout-editing-readonly-design.md` ("rows stacked 80 px apart within a column,
+  stable order") and `2026-05-30-node-layout-grouping-design.md` ("Within a column, stack nodes top→bottom").
+- Tests: two parallel chains with fan-out in one group keep one band each (no y interleave); an ungrouped chain
+  partly covered by a growing group moves as a whole (same dy for every node).
+
+## After T4
+
+Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA
+palette; unnamed nodes in UTA get their editor label as name in that copy; tidy; editor screenshots before/after.
+The user then decides whether tidy should also skip groups that have no findings. Then: suite, smoke e2e,
+whole-branch review, report. No push without go-ahead.
