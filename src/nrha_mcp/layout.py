@@ -616,7 +616,7 @@ async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: st
                    for m in (by_id.get(i) or {} for i in by_id[gid].get("nodes") or [])))
         for gid in sorted(((scope - parents) & by_id.keys()) - set(unmeasured)):
             _tidy_group(by_id, by_id[gid])
-        all_ids = {n["id"] for n in result if n.get("type") == "group" and n.get("z") == cid} - set(unmeasured)
+        all_ids = scope - set(unmeasured)  # refit adds the ancestors; groups out of scope stay as they are
         result = geometry.refit(result, all_ids)
         _align_group_edges(result, scope)
         by_id = {n["id"]: n for n in result if "id" in n}

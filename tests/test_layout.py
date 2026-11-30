@@ -1512,3 +1512,27 @@ async def test_tidy_stray_chain_stays_just_below_its_group_and_pushes_the_groups
     assert bottom <= g2[1] <= g3[1] and g2[1] > old["G2"]["y"]  # the groups below made room
     assert got["s1"]["x"] < got["s2"]["x"] < got["s3"]["x"] or got["s1"]["y"] < got["s2"]["y"] < got["s3"]["y"]
     assert not _codes(c._flows, "node-overlap", ("s1", "s2", "s3"))
+
+
+async def test_tidy_one_group_leaves_other_groups_unchanged(settings_auto):
+    # B holds an unnamed HA node: the editor drew its box 60 px narrower than the type-based estimate;
+    # C sits 50 px right of B's stored box. Tidy of A alone must leave B and C as they are.
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "A", "type": "group", "z": "t", "name": "A", "nodes": ["a1", "a2"]},
+          {"id": "a1", "type": "inject", "name": "a1", "z": "t", "g": "A", "x": 150, "y": 640, "wires": [["a2"]]},
+          {"id": "a2", "type": "debug", "name": "a2", "z": "t", "g": "A", "x": 150, "y": 640, "wires": []},
+          {"id": "B", "type": "group", "z": "t", "name": "B", "nodes": ["b1"]},
+          {"id": "b1", "type": "server-state-changed", "z": "t", "g": "B", "x": 200, "y": 100, "wires": [[]]},
+          {"id": "C", "type": "group", "z": "t", "name": "C", "nodes": ["c1"]},
+          {"id": "c1", "type": "debug", "name": "c1", "z": "t", "g": "C", "x": 0, "y": 100, "wires": []}]
+    by = {n["id"]: n for n in fl}
+    for gid in "AB":
+        _gbox(fl, gid)
+    by["B"]["w"] -= 60
+    by["c1"]["x"] = by["B"]["x"] + by["B"]["w"] + 50 + 91  # C's box 50 px right of B's stored box
+    _gbox(fl, "C")
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", group="A", confirm=True)
+    got = _by(c)
+    for i in ("B", "b1", "C", "c1"):
+        assert got[i] == by[i], i

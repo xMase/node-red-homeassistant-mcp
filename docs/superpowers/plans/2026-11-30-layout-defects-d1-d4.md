@@ -165,6 +165,16 @@ a whole (red.js:30210-30212). User choice 2026-11-30.
 - Tests: `test_groups_to_refit_rigid_move_is_not_stale`, `..._rigid_move_with_size_change_is_stale` (geometry);
   the hardened align test fails on the old code.
 
+## T12 — F2: tidy of one group leaves the other groups unchanged
+
+Observed: `nr_tidy_layout(group="A")` refitted every group of the tab, so an out-of-scope group with an estimated
+width grew and the always-on push (T9) moved its neighbour. Born in `layout.tidy_layout`: `all_ids` listed every
+group of the tab. User choice 2026-11-30.
+
+- `tidy_layout` rebuild: `all_ids = scope - set(unmeasured)` (refit adds the ancestors).
+- Spec: the tidy paragraph now says refit covers only the groups in scope and their ancestors.
+- Test: `test_tidy_one_group_leaves_other_groups_unchanged` (B with an estimated width, C 50 px right of B).
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA

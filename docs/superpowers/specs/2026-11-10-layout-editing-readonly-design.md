@@ -187,7 +187,8 @@ and is not a `comment` (2026-11-30): x/y would make the runtime treat a tab-scop
 
 **`nr_tidy_layout(flow, group=None, confirm=False)`** — for existing content. For each group in scope
 (all groups of the tab/subflow, or one): lay its direct member nodes out with the column algorithm
-above, keeping the group's top-left anchor; refit. Then align by proximity (2026-11-11): the top-level
+above, keeping the group's top-left anchor; refit (only the groups in scope and their ancestors; a group
+out of scope keeps its box, 2026-11-30). Then align by proximity (2026-11-11): the top-level
 groups in scope are sorted by left edge and clustered (a cluster grows while a group's `x` is within
 40 px of the cluster's first `x`); each cluster takes its most frequent `x` (ties: the smallest), and a
 group that moves shifts all its descendants by the same `dx` (only `x` changes). A call limited to one
