@@ -585,9 +585,11 @@ def _settle_below(ns: list[dict], taken: list[tuple], by_id: dict[str, dict]) ->
 
 
 def _ungrouped_components(result: list[dict], cid: str, by_id: dict[str, dict]) -> list[list[dict]]:
-    """Wire-connected components of the ungrouped nodes of a container: each moves as one item."""
+    """Wire-connected components of the ungrouped nodes of a container: each moves as one item.
+
+    A node whose `g` names a missing group counts as ungrouped, as in the editor (it drops that `g` on import)."""
     return _components([n for n in result if n.get("z") == cid and n.get("type") not in ("group", "tab", "subflow")
-                        and not n.get("g") and geometry.node_rect(n, by_id)])
+                        and by_id.get(n.get("g")) is None and geometry.node_rect(n, by_id)])
 
 
 async def tidy_layout(client: NRClient, store, settings, *, flow: str, group: str | None = None,

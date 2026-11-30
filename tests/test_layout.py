@@ -1573,3 +1573,18 @@ async def test_tidy_growth_pushes_a_neighbour_below_within_gutter(settings_auto)
     await layout.tidy_layout(c, _Store(), settings_auto, flow="T", group="A", confirm=True)
     got = _by(c)
     assert got["C"]["y"] - (got["A"]["y"] + got["A"]["h"]) >= layout.GUTTER
+
+
+async def test_tidy_node_with_missing_group_moves_as_ungrouped(settings_auto):
+    # G grows downwards over d, whose `g` points to a group that does not exist (the editor drops such a `g`)
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "G", "type": "group", "z": "t", "name": "G", "nodes": ["a", "b", "c"]}]
+    fl += [{"id": i, "type": "inject", "name": i, "z": "t", "g": "G", "x": 100, "y": 100, "wires": [[]]} for i in "abc"]
+    fl += [{"id": "d", "type": "debug", "name": "d", "z": "t", "g": "GONE", "x": 90, "y": 180, "wires": []}]
+    _gbox(fl, "G")
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    assert not [f for f in geometry.lint(c._flows, "t") if "d" in f["ids"]]
+    assert not geometry._overlap(geometry.node_rect(got["d"], got),
+                                 (got["G"]["x"], got["G"]["y"], got["G"]["x"] + got["G"]["w"], got["G"]["y"] + got["G"]["h"]))

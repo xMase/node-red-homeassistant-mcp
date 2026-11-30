@@ -189,6 +189,17 @@ push; the gutter rule dates from 270bc1b. User choice 2026-11-30.
 - Tests: `test_tidy_growth_leaves_a_side_neighbour_it_does_not_overlap` (fails before) and
   `test_tidy_growth_pushes_a_neighbour_below_within_gutter` (guards the stacked case).
 
+## T14 — F5: a node whose group is missing moves as ungrouped
+
+Observed: a grown group stayed over a node whose `g` names a group that does not exist (node-overlap with the
+group's members). Born in T4: `_ungrouped_components` took `not n.get("g")` as "ungrouped", so the top-level push and
+the stray-out skipped such a node. The editor deletes a dangling `g` on import (red.js:7343-7346). User choice
+2026-11-30. The spec does not define "ungrouped": no spec change.
+
+- `layout._ungrouped_components`: `by_id.get(n.get("g")) is None` instead of `not n.get("g")`.
+- Test: `test_tidy_node_with_missing_group_moves_as_ungrouped` (group G grows over d with g="GONE"; after tidy d is
+  clear of G and no finding names d). Reproduction: `.tmp/review/probe4.py`.
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA
