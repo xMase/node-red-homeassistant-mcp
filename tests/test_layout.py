@@ -1591,8 +1591,9 @@ async def test_tidy_one_group_leaves_other_groups_unchanged(settings_auto):
         assert got[i] == by[i], i
 
 
-async def test_tidy_growth_leaves_a_side_neighbour_it_does_not_overlap(settings_auto):
-    # A widens towards C beside it and ends nearer than GUTTER, without overlap: C stays where it is
+async def test_tidy_growth_moves_a_side_neighbour_right_to_gutter(settings_auto):
+    # A widens towards C beside it and ends nearer than GUTTER, without overlap: C keeps its row and
+    # moves right to GUTTER (it never jumps below A, 2026-11-30; the gap holds on both axes, 2026-12-01)
     fl = [{"id": "t", "type": "tab", "label": "T"},
           {"id": "A", "type": "group", "z": "t", "nodes": ["a1", "a2"]},
           {"id": "a1", "type": "inject", "name": "a1", "z": "t", "g": "A", "x": 100, "y": 100, "wires": [["a2"]]},
@@ -1604,8 +1605,8 @@ async def test_tidy_growth_leaves_a_side_neighbour_it_does_not_overlap(settings_
     c = FakeNRClient(flows=fl)
     await layout.tidy_layout(c, _Store(), settings_auto, flow="T", group="A", confirm=True)
     got = _by(c)
-    gap = got["C"]["x"] - (got["A"]["x"] + got["A"]["w"])
-    assert 0 <= gap < layout.GUTTER, gap  # the fixture must bring A within GUTTER of C
+    assert old["C"]["x"] - (got["A"]["x"] + got["A"]["w"]) < layout.GUTTER  # the fixture brings A within GUTTER of C
+    assert got["C"]["x"] - (got["A"]["x"] + got["A"]["w"]) >= layout.GUTTER
     assert got["C"]["y"] == old["C"]["y"]
 
 

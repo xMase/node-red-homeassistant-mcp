@@ -223,9 +223,10 @@ every group of the tab). Nested siblings go first (innermost parent first, then 
 then the top level; the top-level push always runs, since it moves only pairs that newly collide or got
 deeper (2026-11-30). Items of a level are its groups plus its ungrouped nodes; they are swept by
 (y, x, id) of their rect before the change, the current rect for new items (2026-11-30). An item that collides with an already placed item (gap 40 px between two groups, 20 px
-otherwise; the gap applies to an item above or below another, one beside it or at a corner collides only
-when they overlap, 2026-11-30) moves down, with all its descendants, by the smallest multiple of 20 px that clears it; only
-`y` changes. A pair that already overlapped in the input is left alone unless it got deeper. The gate
+otherwise) moves, with all its descendants, by the smallest multiple of 20 px that clears it: down when it
+overlaps or sits above or below within the gap; right when it sits beside the placed item, on its right, within
+the gap (2026-12-01; before, a side pair collided only on a real overlap, 2026-11-30). A side neighbour never
+jumps below. An item at a corner collides only when they overlap. A pair that already overlapped in the input is left alone unless it got deeper. The gate
 therefore never refuses them for an overlap they caused, and the rest of the arrangement stays put. `nr_tidy_layout` skips groups that contain a nested group (it tidies the children) and
 lists them in its result.
 

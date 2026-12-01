@@ -508,7 +508,8 @@ def _pick_group(groups: list[dict], group: str, flow: str) -> list[dict]:
 
 def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | None) -> None:
     """Resolve new collisions among the items of one level (child groups of `pid`, or the
-    top level) by pushing items down in place; only y changes. Mutates `result`."""
+    top level) in place: down for an item above or below, right for an item beside another on its right.
+    Mutates `result`."""
     by_id = {n["id"]: n for n in result if "id" in n}
     before_by_id = {n["id"]: n for n in before if "id" in n}
     old = {i: geometry.node_rect(n, before_by_id) for i, n in before_by_id.items()}
@@ -546,7 +547,7 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
         both_groups = lambda o: n["type"] == "group" and o["type"] == "group"  # noqa: E731
         rn_of = lambda: union(map(rect, mem))  # noqa: E731
         while True:
-            hits = []
+            hits, side = [], []
             for o, omem in placed:
                 gap = GUTTER if both_groups(o) else geometry.GRID
                 rn, ro = rn_of(), union(map(rect, omem))
@@ -557,18 +558,21 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
                     return near(rn, ro, g) and not (bn and bo and near(bn, bo, g)
                                                     and depth(rn, ro) <= depth(bn, bo) + geometry.GRID)
 
-                # the gap counts only for an item above or below; side by side they collide on a real overlap
+                # above or below: the gap moves the item down; beside it, on the right: the gap moves it right
                 if worse(0) or (rn[0] < ro[2] and ro[0] < rn[2] and worse(gap)):
                     hits.append((ro[3] + gap, rn[1]))
-            if not hits:
+                elif rn[0] >= ro[2] and rn[1] < ro[3] and ro[1] < rn[3] and worse(gap):
+                    side.append((ro[2] + gap, rn[0]))
+            if not hits and not side:
                 break
-            dy = geometry.GRID * math.ceil(max(h - top for h, top in hits) / geometry.GRID)
+            key, todo = ("y", hits) if hits else ("x", side)
+            d = geometry.GRID * math.ceil(max(h - top for h, top in todo) / geometry.GRID)
             ids = {m["id"] for m in mem}
             for m in result:
                 if m.get("id") in ids or (n["type"] == "group" and m.get("g")
                                           and n["id"] in geometry._chain(by_id, m["g"])):
-                    if geometry._num(m.get("y")):
-                        m["y"] += dy
+                    if geometry._num(m.get(key)):
+                        m[key] += d
         placed.append((n, mem))
 
 
