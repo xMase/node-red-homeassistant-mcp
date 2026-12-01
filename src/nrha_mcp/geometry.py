@@ -52,9 +52,46 @@ def _definition(node: dict, by_id: dict[str, dict]) -> dict | None:
 
 
 def node_label(node: dict, by_id: dict[str, dict]) -> str:
-    """Label the editor draws: the name; for an unnamed subflow instance the definition's name; else the type."""
+    """Label text without the core suffix (`label_suffix`): the name; for an unnamed subflow instance
+    the definition's name; else the type."""
     d = _definition(node, by_id)
     return node.get("name") or (d.get("name") if d else None) or node.get("type") or ""
+
+
+def _js_number(v) -> bool:
+    """JS `!isNaN(Number(v))` for the values a flow holds (an absent key is NaN)."""
+    if isinstance(v, (bool, int, float)):
+        return True
+    if not isinstance(v, str):
+        return False
+    try:
+        float(v.strip() or 0)
+        return True
+    except ValueError:
+        return False  # shortcut: "0x10"/"Infinity" read as NaN; Node-RED forms never store them
+
+
+def label_suffix(node: dict) -> str:
+    """What the editor appends to the label of core inject/debug/join/batch nodes (Node-RED 5.0.9
+    label functions); a tab is drawn as one space and a trailing space has no width."""
+    t = node.get("type")
+    s = ""
+    if t == "inject":
+        if node.get("once"):
+            s = " ¹"
+        rep = node.get("repeat")
+        if (rep and not (_js_number(rep) and float(str(rep).strip() or 0) == 0)) or node.get("crontab"):
+            s = " ↻"
+    elif t == "debug" and node.get("console") in (True, "true"):
+        s = " ⇲"
+    elif t == "join" and node.get("mode") == "custom" and _js_number(node.get("count")):
+        s = f" {node['count']}" + ("+" if node.get("accumulate") is True else "")
+    elif t == "batch":
+        if node.get("mode") == "count" and _js_number(node.get("count")):
+            s = f" {node['count']}"
+        if node.get("mode") == "interval" and _js_number(node.get("interval")):
+            s += f" {node['interval']}s"
+    return s.rstrip()
 
 
 def width_known(node: dict, by_id: dict[str, dict]) -> bool:
@@ -73,7 +110,7 @@ def width_known(node: dict, by_id: dict[str, dict]) -> bool:
 def node_size(node: dict, by_id: dict[str, dict]) -> tuple[int, int]:
     """(w, h) of a node as the editor draws it; junctions are (0, 0).
 
-    The width comes from the label (see `node_label`). A subflow instance has an input port
+    The width comes from the label (`node_label` plus `label_suffix`). A subflow instance has an input port
     when its definition has `in` entries."""
     ntype = node.get("type")
     if ntype == "junction":
@@ -81,7 +118,7 @@ def node_size(node: dict, by_id: dict[str, dict]) -> tuple[int, int]:
     outputs = _outputs(node)
     if node.get("l") is False or ("l" not in node and ntype in _LINK_TYPES):
         return (30, max(30, outputs * 15))
-    label = node_label(node, by_id)
+    label = node_label(node, by_id) + label_suffix(node)
     lines = re.split(r"(?<!\\)\\n ", str(label))  # the editor breaks a label only at a literal backslash-n-space
     label_w = max(text_width(line) for line in lines)
     d = _definition(node, by_id)

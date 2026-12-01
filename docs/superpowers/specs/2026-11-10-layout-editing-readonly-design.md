@@ -95,6 +95,9 @@ Ported from the Node-RED editor, `packages/node_modules/@node-red/editor-client/
   `w = 30`, `h = max(30, outputs*15)`. Junction: no size.
 - Otherwise `w = max(100, 20*ceil((text_width + 50 + (has_inputs ? 7 : 0))/20))`,
   `h = max(6 + 24*label_lines, outputs*15, 30)`.
+  The label is the name plus the suffix of the core label functions (Node-RED 5.0.9): inject " ¹" (once) or " ↻"
+  (repeat/crontab), debug " ⇲" (console), join " <count>"[+] (custom mode), batch " <count>" / " <interval>s";
+  a tab is drawn as one space, a trailing space has no width (2026-12-01).
 - A group's `x`, `y` is its **top-left** corner; `w`, `h` its size. Group box from members with 25 px
   padding on every side; a member with an editor button extends the box by 20 px on the button's side
   only (left for `inject`, right for `debug`, whose button is `align: right`). Members may be nested

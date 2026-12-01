@@ -320,3 +320,28 @@ def test_groups_to_refit_rigid_move_with_size_change_is_stale():
     for n in after[2:]:
         n["x"] += 40
     assert groups_to_refit(before, after) == {"G"}
+
+
+def test_label_suffix_follows_the_core_label_functions():
+    from nrha_mcp.geometry import label_suffix
+    cases = [
+        ({"type": "inject", "once": True}, "¹"),
+        ({"type": "inject", "once": True, "repeat": "5"}, "↻"),
+        ({"type": "inject", "repeat": "0"}, ""),
+        ({"type": "inject", "crontab": "00 08 * * *"}, "↻"),
+        ({"type": "debug", "console": "true"}, "⇲"),
+        ({"type": "join", "mode": "custom", "count": "1"}, "1"),
+        ({"type": "join", "mode": "custom", "count": "2", "accumulate": True}, "2+"),
+        ({"type": "join", "mode": "custom", "count": ""}, ""),  # "join " : a trailing space has no width
+        ({"type": "join", "mode": "auto", "count": "3"}, ""),
+        ({"type": "batch", "mode": "interval", "interval": "3600"}, "3600s"),
+        ({"type": "change", "name": "x"}, ""),
+    ]
+    for node, want in cases:
+        assert label_suffix(node).strip() == want, node
+
+
+def test_named_join_is_measured_with_its_count():
+    named = {"type": "join", "name": "join 1", "mode": "custom", "count": "1", "wires": [[]]}
+    # "join 1 1" crosses a grid step that "join 1" does not (the editor drew 120 px)
+    assert node_size(named, {})[0] > node_size({**named, "mode": "auto"}, {})[0]
