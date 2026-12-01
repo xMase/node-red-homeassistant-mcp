@@ -191,7 +191,7 @@ above, keeping the group's top-left anchor; refit (only the groups in scope and 
 out of scope keeps its box, 2026-11-30). Then align by proximity (2026-11-11): the top-level
 groups in scope are sorted by left edge and clustered (a cluster grows while a group's `x` is within
 40 px of the cluster's first `x`); each cluster takes its most frequent `x` (ties: the smallest), and a
-group that moves shifts all its descendants by the same `dx` (only `x` changes). A call limited to one
+group that moves shifts all its descendants by the same `dx` (only `x` changes). A top-level group in scope whose box top is less than 40 px from the top canvas edge moves down by whole grid cells, with its descendants (2026-12-01). A call limited to one
 group aligns nothing. Then move stray nodes (nodes inside a foreign group
 box) just outside it; a stray (or an ungrouped chain) settles only against the strays moved before it, so it
 stays just below its group and the push below makes room (2026-11-30). Ungrouped nodes are otherwise not moved.

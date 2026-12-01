@@ -466,8 +466,14 @@ def _align_group_edges(result: list[dict], ids: set[str]) -> None:
     """Give top-level groups whose box left edges lie within 2 grid cells of their cluster's first
     one the cluster's most common x (ties: the smallest), and at least MARGIN from the canvas edge;
     a box whose x differs from that target by less than a grid cell stays up to GRID - 1 px right of it;
-    descendants move with their group."""
+    a box above MARGIN from the top edge moves down by whole grid cells; descendants move with their group."""
     by_id = {n["id"]: n for n in result if "id" in n}
+
+    def move(g: dict, key: str, d: int) -> None:
+        for n in result:
+            if n is g or (geometry._num(n.get(key)) and n.get("g") and g["id"] in geometry._chain(by_id, n["g"])):
+                n[key] += d
+
     gs = sorted((by_id[i] for i in ids if i in by_id and not by_id[i].get("g")
                  and geometry.node_rect(by_id[i], by_id)), key=lambda g: (g["x"], g["id"]))
     clusters: list[list[dict]] = []
@@ -484,11 +490,11 @@ def _align_group_edges(result: list[dict], ids: set[str]) -> None:
         for g in cl:
             # whole grid cells keep members on the grid; rounding up keeps every box at or right of target
             dx = geometry.GRID * math.ceil((target - g["x"]) / geometry.GRID)
-            if not dx:
-                continue
-            for n in result:
-                if n is g or (geometry._num(n.get("x")) and n.get("g") and g["id"] in geometry._chain(by_id, n["g"])):
-                    n["x"] += dx
+            if dx:
+                move(g, "x", dx)
+    for g in gs:  # the groups pushed onto the ones below are separated by _repack_overlaps
+        if g["y"] < MARGIN:
+            move(g, "y", geometry.GRID * math.ceil((MARGIN - g["y"]) / geometry.GRID))
 
 
 def _pick_group(groups: list[dict], group: str, flow: str) -> list[dict]:

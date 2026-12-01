@@ -1217,6 +1217,20 @@ async def test_tidy_alignment_keeps_a_margin_to_the_canvas_edge(settings_auto):
     assert all(geometry.node_rect(got[m], {})[0] % geometry.GRID == 0 for m in ("n0a", "n0b", "n1a", "n1b"))
 
 
+async def test_tidy_alignment_keeps_a_margin_to_the_top_edge(settings_auto):
+    fl = _xs_flows([109, 109])
+    for n in fl:
+        if n["id"] in ("G0", "n0a", "n0b"):
+            n["y"] -= 60  # G0 box at the top edge (y -1 for a box made around a node at y 40)
+    assert {n["id"]: n for n in fl}["G0"]["y"] < 0
+    c = _client(fl)
+    await layout.tidy_layout(c, _Store(), settings_auto, flow="T", confirm=True)
+    got = _by(c)
+    assert got["G0"]["y"] >= layout.MARGIN
+    assert all(got[m]["y"] % geometry.GRID == 0 for m in ("n0a", "n0b"))
+    assert not _codes(c._flows, "group-overlap", {n["id"] for n in c._flows})
+
+
 async def test_tidy_alignment_ignores_a_node_of_a_missing_group(settings_auto):
     fl = _xs_flows([109, 129])
     fl.append({"id": "orphan", "type": "debug", "z": "t", "g": "missing", "x": 900, "y": 100, "wires": []})
