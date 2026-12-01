@@ -168,7 +168,7 @@ the same call without `x/y/w/h` get them from refit. A node without `x`/`y` is a
 and is not a `comment` (2026-11-30): x/y would make the runtime treat a tab-scoped config node as a flow node. Algorithm for the unplaced nodes of one container:
 
 - Column = longest-path depth over the wires among the new nodes (back edges of cycles ignored);
-  column left edges follow the column widths (on the 20 px grid, node gap `COL_W - NODE_W` = 80 px; a column is as wide as
+  column left edges follow the column widths (on the 20 px grid, node gap `COL_GAP` = 40 px after the widest node, 80 px before 2026-12-01; a column is as wide as
   its widest node), not `col * 180`; bands of one shape (the same node types in each column, in any number) share
   column edges, a band of another shape has its own and never widens them (2026-12-01); a sink (no output wire) whose rows are free right of its column does not widen it
   (2026-11-30): no node of its band in a later column, and no wire of its band crossing the column's right edge, overlapping

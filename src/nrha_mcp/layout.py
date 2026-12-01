@@ -11,6 +11,7 @@ from .deploy import commit, current_flows
 from .flows import _resolve_container
 
 COL_W = 180
+COL_GAP = 40  # px from a column's widest node to the next column (ELK 20, dagre 50, Graphviz dot ~36)
 ROW_H = 60  # row step centre to centre for 30 px nodes: 30 px gap, room for the status line the editor draws at h+3 (red.js:28909)
 BAND_GAP = 50  # px between stacked bands
 PORT = 13  # editor: px between output ports (red.js: portY = -((numOutputs-1)/2)*13 + 13*sourcePort)
@@ -219,7 +220,7 @@ def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, 
     prev = None
     for c in sorted(width):
         same = prev is not None and prev[0] == c[0]
-        left[c] = left[prev] + step(width[prev] + COL_W - geometry.NODE_W) if same else 0
+        left[c] = left[prev] + step(width[prev] + COL_GAP) if same else 0
         prev = c
     return {n["id"]: (left[slot[n["id"]]] + size[n["id"]][0] // 2, ys[n["id"]]) for n in nodes}
 

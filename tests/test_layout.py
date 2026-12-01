@@ -142,7 +142,7 @@ def test_place_new_prefers_ratio_not_tall_column():
     # tall obstacle: a block below would give ~1:1, to the right ~2:1 -> right wins
     flows = [{"id": "tA", "type": "tab"}, _grp("g1", 100, 100, 300, 600)]
     out = layout.place_new(flows, _chain3())
-    assert [(n["x"], n["y"]) for n in out] == [(490, 120), (670, 120), (850, 120)]  # centres; left edges 440 / 620 / 800
+    assert [(n["x"], n["y"]) for n in out] == [(490, 120), (630, 120), (770, 120)]  # centres; left edges 440 / 580 / 720
 
 
 def test_place_new_wide_short_group_goes_below():
@@ -842,7 +842,7 @@ async def test_tidy_mixed_width_gap_is_standard(settings_auto):
     _gbox(fl, "G")
     out = await _tidy_result(settings_auto, fl)
     ra, rb = (geometry.node_rect(next(n for n in out if n["id"] == i), {}) for i in "ab")
-    gap = layout.COL_W - geometry.NODE_W
+    gap = layout.COL_GAP
     assert gap <= rb[0] - ra[2] < gap + geometry.GRID  # grid rounding adds less than one cell
 
 
@@ -857,7 +857,7 @@ async def test_tidy_half_cell_offset_keeps_columns_even(settings_auto):
     fl[1]["x"] = 34
     out = await _tidy_result(settings_auto, fl)
     xs = [next(n for n in out if n["id"] == i)["x"] for i in ids]
-    assert [b - a for a, b in zip(xs, xs[1:])] == [layout.COL_W] * 3
+    assert [b - a for a, b in zip(xs, xs[1:])] == [geometry.NODE_W + layout.COL_GAP] * 3
     lefts = [geometry.node_rect(next(n for n in out if n["id"] == i), {})[0] for i in ids]
     assert all(v % geometry.GRID == 0 for v in lefts)  # left edges, not centres, are on the grid
 
@@ -1420,7 +1420,7 @@ def _left(p, ns, i):
 
 
 def _col_step(n):  # distance from a column's left edge to the next one when `n` is its widest node
-    return geometry.GRID * math.ceil((geometry.node_size(n, {})[0] + layout.COL_W - geometry.NODE_W) / geometry.GRID)
+    return geometry.GRID * math.ceil((geometry.node_size(n, {})[0] + layout.COL_GAP) / geometry.GRID)
 
 
 def _sink_nodes(extra_wires=None):
@@ -1433,7 +1433,7 @@ def _sink_nodes(extra_wires=None):
 def test_sink_with_free_rows_does_not_widen_its_column():
     p = _rel(_sink_nodes())
     assert p["b"][1] == p["c"][1] < p["s"][1]  # s sits below the b -> c row
-    assert p["c"][0] - p["b"][0] == 180  # s overhangs: the b -> c gap stays the normal column gap
+    assert p["c"][0] - p["b"][0] == geometry.NODE_W + layout.COL_GAP  # s overhangs: the b -> c gap stays the normal column gap
 
 
 def test_sink_widens_its_column_when_a_later_node_shares_its_rows():
@@ -1578,7 +1578,7 @@ async def test_tidy_growth_leaves_a_side_neighbour_it_does_not_overlap(settings_
           {"id": "a1", "type": "inject", "name": "a1", "z": "t", "g": "A", "x": 100, "y": 100, "wires": [["a2"]]},
           {"id": "a2", "type": "debug", "name": "a2", "z": "t", "g": "A", "x": 220, "y": 100, "wires": []},
           {"id": "C", "type": "group", "z": "t", "nodes": ["c1"]},
-          {"id": "c1", "type": "debug", "name": "c1", "z": "t", "g": "C", "x": 520, "y": 100, "wires": []}]
+          {"id": "c1", "type": "debug", "name": "c1", "z": "t", "g": "C", "x": 500, "y": 100, "wires": []}]
     _gbox(fl, "A"); _gbox(fl, "C")
     old = {n["id"]: dict(n) for n in fl}
     c = FakeNRClient(flows=fl)

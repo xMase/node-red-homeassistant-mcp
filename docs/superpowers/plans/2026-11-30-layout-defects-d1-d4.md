@@ -232,6 +232,19 @@ one shape share column edges, other bands do not.
   `test_bands_with_more_nodes_of_one_kind_in_a_column_share_column_edges`.
 - Result on UTA: Windows action 2152 px, its two row families each aligned; every other group equal to D10.
 
+## T17 — node gap of 40 px between columns
+
+Observed: after T16, UTA groups stay 150-200 px wider than the hand layout (Windows action 2152 vs 1922). Born in the
+column step `width + COL_W - NODE_W` = 80 px: `COL_W = 180` is the slot pitch of the old grid model (as `ROW_H 80` in
+T15). The hand layout leaves about 40 px. References: ELK `spacing.nodeNodeBetweenLayers` 20, dagre `ranksep` 50,
+Graphviz dot `ranksep` 0.5 in (~36 px). User choice 2026-12-01: 40 px.
+
+- New `layout.COL_GAP = 40`, used only in the column step of `_relative_positions`; `COL_W` stays for link nodes and
+  the join-group fallback.
+- Tests: column-step expectations use `NODE_W + COL_GAP`; `test_place_new_prefers_ratio_not_tall_column` centres
+  490/630/770; `test_tidy_growth_leaves_a_side_neighbour_it_does_not_overlap` puts C 20 px nearer so A still ends
+  within `GUTTER` of it.
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA
