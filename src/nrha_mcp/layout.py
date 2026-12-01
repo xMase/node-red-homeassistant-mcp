@@ -11,7 +11,8 @@ from .deploy import commit, current_flows
 from .flows import _resolve_container
 
 COL_W = 180
-ROW_H = 80
+ROW_H = 60  # row step centre to centre for 30 px nodes: 30 px gap, room for the status line the editor draws at h+3 (red.js:28909)
+BAND_GAP = 50  # px between stacked bands
 PORT = 13  # editor: px between output ports (red.js: portY = -((numOutputs-1)/2)*13 + 13*sourcePort)
 MARGIN = 40
 GUTTER = 40
@@ -185,7 +186,7 @@ def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, 
                 ys[i], band[i] = y, k
                 prev = (y, h)
         top = min(ys[i] - size[i][1] / 2 for i in mine)
-        dy = 0 if low is None else step(low + gap - top)
+        dy = 0 if low is None else step(low + BAND_GAP - top)
         for i in mine:
             ys[i] += dy
         low = max(ys[i] + size[i][1] / 2 for i in mine)

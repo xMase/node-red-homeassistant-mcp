@@ -1453,7 +1453,7 @@ def test_sink_widens_its_column_when_a_back_edge_wire_covers_its_rows():
                        ("g", ["b"]), ("b", ["c"]), ("c", ["g"]))]
     assert layout.columns(ns) == {"e": 0, "a": 1, "a2": 1, "s": 1, "g": 1, "b": 2, "c": 3}
     p = _rel(ns)
-    assert abs(p["b"][1] - p["s"][1]) > 2 * geometry.GRID + 15  # no node of col 2 touches s's rows
+    assert abs(p["b"][1] - p["s"][1]) > geometry.NODE_H  # no node of col 2 touches s's rows
     assert _left(p, ns, "b") - _left(p, ns, "s") == _col_step(ns[3])
 
 
@@ -1481,7 +1481,16 @@ def test_fan_out_is_centred_on_its_port():
 
 def test_fan_in_target_sits_at_the_mean_of_its_sources():
     ys = _ys(_wired(("a", ["t"]), ("b", ["t"]), ("c", ["t"]), ("t",)))
-    assert ys["t"] == (ys["a"] + ys["b"] + ys["c"]) / 3 == 80
+    assert ys["t"] == (ys["a"] + ys["b"] + ys["c"]) / 3 == layout.ROW_H
+
+
+def test_column_neighbours_sit_one_row_step_apart():
+    ns = _wired(("s", ["m"], ["t"], ["k1", "k2"]), ("m", ["t"]), ("t",), ("k1",), ("k2",))
+    assert _ys(ns) == {"s": 0, "m": -40, "t": 0, "k1": 40, "k2": 100}
+
+
+def test_bands_are_stacked_with_the_band_gap():
+    assert _ys(_wired(("a", ["b"]), ("b",), ("c", ["d"]), ("d",)))["c"] == 80
 
 
 def test_sink_one_lane_step_off_a_skipping_wire_does_not_widen_its_column():

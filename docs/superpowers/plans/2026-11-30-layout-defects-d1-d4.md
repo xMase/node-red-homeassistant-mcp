@@ -202,6 +202,20 @@ the stray-out skipped such a node. The editor deletes a dangling `g` on import (
 - Test: `test_tidy_node_with_missing_group_moves_as_ungrouped` (group G grows over d with g="GONE"; after tidy d is
   clear of G and no finding names d). Reproduction: `.tmp/review/probe4.py`.
 
+## T15 — D10: one row step of 60 px
+
+Observed: after tidy, rows of a column read 140/180/260 in UTA "Thermostats" where the hand layout is 140/180/240
+(uneven vertical spacing). Born in T6 (a1ce186): it introduced free y with a 40 px lane step but kept `ROW_H = 80`,
+the slot pitch of the old grid model, as the row step between column neighbours. References: dagre nodesep 50 = 80
+centre to centre, ELK spacing.nodeNode 20 = 60 on the grid. User choice 2026-12-01: 60 plus `BAND_GAP` 50.
+
+- `layout.ROW_H = 60` (30 px nodes, 30 px gap, room for the status line drawn at h+3, red.js:28909).
+- New `layout.BAND_GAP = 50`, used in the band shift instead of `gap`; `gap = ROW_H - NODE_H` stays for the row step.
+- Tests: `test_fan_in_target_sits_at_the_mean_of_its_sources` uses `layout.ROW_H`; the premise assert of
+  `test_sink_widens_its_column_when_a_back_edge_wire_covers_its_rows` is `> geometry.NODE_H`. New:
+  `test_column_neighbours_sit_one_row_step_apart`, `test_bands_are_stacked_with_the_band_gap`.
+- Known limit: a free 2-way fan-out stays 80 apart (aims of +-30 snap to +-40 on the 20 px grid).
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA
