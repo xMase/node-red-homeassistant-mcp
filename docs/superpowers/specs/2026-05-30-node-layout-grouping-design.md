@@ -49,7 +49,7 @@ guidance). The model also reads tool docstrings at call time.
 **Implemented** in `server.py`:
 
 - **`HA_AUTHORING_GUIDANCE`** (`server.py:16`) — appended layout + grouping rules:
-  - Layout: lay nodes left→right by data flow; columns ~180px apart on `x`, rows ~80px
+  - Layout: lay nodes left→right by data flow; columns ~180px apart on `x`, rows ~60px
     apart on `y`; snap every `x`/`y` to a 20px grid; never overlap.
   - Grouping: wrap logically related nodes (one automation, or all nodes for one entity)
     in a `type:"group"` node with descriptive `name`, `style:{label:true}`, member ids in
