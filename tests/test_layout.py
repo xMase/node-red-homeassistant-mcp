@@ -95,6 +95,12 @@ def test_columns_chain_and_cycle():
     assert layout.columns(nodes) == {"a": 0, "b": 1, "c": 2, "z": 0}
 
 
+def test_columns_retry_loop_listed_first_stays_after_its_source():
+    # s -> a -> w, w's timeout wire returns to a; w comes first in input order
+    nodes = [{"id": "w", "wires": [["a"]]}, {"id": "a", "wires": [["w"]]}, {"id": "s", "wires": [["a"]]}]
+    assert layout.columns(nodes) == {"s": 0, "a": 1, "w": 2}
+
+
 def test_place_new_left_to_right():
     out = layout.place_new([{"id": "tA", "type": "tab"}], _chain3())
     xs = [n["x"] for n in out]

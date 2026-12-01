@@ -60,7 +60,7 @@ async def layout_check(client: NRClient, flow: str | None = None) -> dict:
 
 
 def columns(nodes: list[dict]) -> dict[str, int]:
-    """Longest-path depth over wires among `nodes`; back edges (DFS in input order) are ignored."""
+    """Longest-path depth over wires among `nodes`; back edges (DFS from sources, then input order) are ignored."""
     ids = [n["id"] for n in nodes]
     known = set(ids)
     succ = {n["id"]: [t for out in (n.get("wires") or []) for t in (out or []) if t in known]
@@ -88,7 +88,9 @@ def columns(nodes: list[dict]) -> dict[str, int]:
                 order.append(node)
                 stack.pop()
 
-    for i in ids:
+    # sources first (as ELK and dagre do): a cycle's back edge is then the wire that returns into it
+    has_in = {t for ts in succ.values() for t in ts}
+    for i in [i for i in ids if i not in has_in] + ids:
         if i not in state:
             visit(i)
     depth = dict.fromkeys(ids, 0)
