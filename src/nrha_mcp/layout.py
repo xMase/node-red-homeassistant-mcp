@@ -132,7 +132,8 @@ def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, 
     edge on the grid and equal within its column (centres may sit at 10 mod 20). A node sits at the y of its
     wired source ports (the farthest source column wins), at least one row step below the node above it and
     clear of the wires that skip its column; nodes fed by one port are centred on it. A sink (no output
-    wire) widens its column only when a node or wire of its band to the right shares its rows."""
+    wire) widens its column only when a node or wire of its band to the right shares its rows. Bands of one shape (the
+    same node types in each column) share column edges; a band of another shape has its own, from 0."""
     cols = columns(nodes)
     size = {n["id"]: geometry.node_size(n, by_id) for n in nodes}
     step = lambda d: geometry.GRID * math.ceil(d / geometry.GRID)
@@ -207,7 +208,7 @@ def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, 
     # bands of one shape (the node types in each column, not their count) share column edges; another band never widens them
     sig = collections.defaultdict(set)
     for n in nodes:
-        sig[band[n["id"]]].add((cols[n["id"]], n.get("type", "")))
+        sig[band[n["id"]]].add((cols[n["id"]], n.get("type") or ""))
     slot = {i: (tuple(sorted(sig[band[i]])), cols[i]) for i in ids}
     width: dict[tuple, int] = {}
     for n in nodes:
