@@ -216,6 +216,22 @@ centre to centre, ELK spacing.nodeNode 20 = 60 on the grid. User choice 2026-12-
   `test_column_neighbours_sit_one_row_step_apart`, `test_bands_are_stacked_with_the_band_gap`.
 - Known limit: a free 2-way fan-out stays 80 apart (aims of +-30 snap to +-40 on the 20 px grid).
 
+## T16 — D11: columns shared only by bands of one shape
+
+Observed: after tidy, UTA "Windows action" is 2352 px wide (hand layout 1922) with empty wires of 240 and 280 px:
+`windowsReducer` (180 px) sits in a column 340 px wide because of `current_state matrimoniale` of another band.
+Born in T4, which kept "columns and x as today (computed over all nodes)": the column index is a depth inside one
+wire-connected component, but `width`/`left` were keyed by that index alone, so unrelated bands widened each other
+(T5 fixed only the sink case). References: ELK Layered lays out each connected component on its own
+(`separateConnectedComponents`, default true); dagre shares ranks across components. User choice 2026-12-01: bands of
+one shape share column edges, other bands do not.
+
+- `_relative_positions`: shape of a band = the set of (column, node type) of its nodes (a set: 2 or 3 sources of one
+  type are one shape); `width` and `left` keyed by (shape, column); `left` restarts at 0 per shape.
+- Tests: `test_a_band_of_another_shape_does_not_widen_the_columns`, `test_bands_of_one_shape_share_column_edges`,
+  `test_bands_with_more_nodes_of_one_kind_in_a_column_share_column_edges`.
+- Result on UTA: Windows action 2152 px, its two row families each aligned; every other group equal to D10.
+
 ## After T4
 
 Visual check (user request): production flows read once (read-only) into the disposable Node-RED with the HA

@@ -1489,6 +1489,30 @@ def test_column_neighbours_sit_one_row_step_apart():
     assert _ys(ns) == {"s": 0, "m": -40, "t": 0, "k1": 40, "k2": 100}
 
 
+def _two_bands(type_c):  # a (wide change) -> b over c (narrow, type_c) -> d
+    ns = _wired(("a", ["b"]), ("b",), ("c", ["d"]), ("d",))
+    ns[0]["name"], ns[2]["type"] = "w" * 40, type_c
+    return ns, _rel(ns)
+
+
+def test_a_band_of_another_shape_does_not_widen_the_columns():
+    ns, p = _two_bands("function")
+    assert _left(p, ns, "d") - _left(p, ns, "c") == _col_step(ns[2])
+    assert _left(p, ns, "b") - _left(p, ns, "a") == _col_step(ns[0])
+
+
+def test_bands_of_one_shape_share_column_edges():
+    ns, p = _two_bands("change")
+    assert _left(p, ns, "d") == _left(p, ns, "b") == _col_step(ns[0])
+
+
+def test_bands_with_more_nodes_of_one_kind_in_a_column_share_column_edges():
+    ns = _wired(("a", ["b"]), ("a2", ["b"]), ("b",), ("c", ["d"]), ("d",))
+    ns[3]["name"] = "w" * 40
+    p = _rel(ns)
+    assert _left(p, ns, "b") == _left(p, ns, "d") == _col_step(ns[3])
+
+
 def test_bands_are_stacked_with_the_band_gap():
     assert _ys(_wired(("a", ["b"]), ("b",), ("c", ["d"]), ("d",)))["c"] == 80
 

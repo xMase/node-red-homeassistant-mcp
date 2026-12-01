@@ -204,17 +204,23 @@ def _relative_positions(nodes: list[dict], by_id: dict[str, dict]) -> dict[str, 
                        and hit(min(span(s)[0], span(t)[0]), max(span(s)[1], span(t)[1]))
                        for s in mates for t in succ[s])
 
-    width: dict[int, int] = {}
+    # bands of one shape (the node types in each column, not their count) share column edges; another band never widens them
+    sig = collections.defaultdict(set)
     for n in nodes:
-        c = cols[n["id"]]
+        sig[band[n["id"]]].add((cols[n["id"]], n.get("type", "")))
+    slot = {i: (tuple(sorted(sig[band[i]])), cols[i]) for i in ids}
+    width: dict[tuple, int] = {}
+    for n in nodes:
+        c = slot[n["id"]]
         own = 0 if not any(n.get("wires") or []) and overhangs(n["id"]) else size[n["id"]][0]
         width[c] = max(width.get(c, 0), own)
-    left: dict[int, int] = {}
+    left: dict[tuple, int] = {}
     prev = None
     for c in sorted(width):
-        left[c] = 0 if prev is None else left[prev] + step(width[prev] + COL_W - geometry.NODE_W)
+        same = prev is not None and prev[0] == c[0]
+        left[c] = left[prev] + step(width[prev] + COL_W - geometry.NODE_W) if same else 0
         prev = c
-    return {n["id"]: (left[cols[n["id"]]] + size[n["id"]][0] // 2, ys[n["id"]]) for n in nodes}
+    return {n["id"]: (left[slot[n["id"]]] + size[n["id"]][0] // 2, ys[n["id"]]) for n in nodes}
 
 
 def _block_box(nodes: list[dict], grouped: bool, by_id: dict[str, dict]) -> tuple:
