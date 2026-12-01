@@ -107,8 +107,10 @@ Ported from the Node-RED editor, `packages/node_modules/@node-red/editor-client/
   for Helvetica at 14 px (Adobe Core14 AFM metrics are freely redistributable). The 20 px quantisation
   absorbs most of the error. Consequence: node-level findings are warnings, never errors; group-level
   findings use stored `x/y/w/h` and are exact.
-- Label text: `name`, else a per-type default where cheap (`inject` payload/topic, `link` names…);
-  otherwise the type. The builder decides how far to go; a wrong guess only moves a warning.
+- Label text (`geometry.editor_label`): `name`, else an unnamed subflow instance's definition name, else the
+  en-US label of an unnamed core `change`/`trigger`/`switch` (a pure function of the node JSON); otherwise
+  unknown: the width is estimated from the type and the node is reported as `estimated_width`. A wrong guess
+  only moves a warning.
 - `has_inputs` / `outputs`: `outputs` field when present, else `len(wires)`; inputs: false for known
   source types (`inject`, `link in`, `server-state-changed`, `trigger-state`, `poll-state`, `ha-*`
   entity sources, `http in`, `mqtt in`, `catch`, `status`, `complete`, `comment`), true otherwise.

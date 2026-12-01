@@ -51,13 +51,6 @@ def _definition(node: dict, by_id: dict[str, dict]) -> dict | None:
     return None
 
 
-def node_label(node: dict, by_id: dict[str, dict]) -> str:
-    """Label text without the core suffix (`label_suffix`): the name; for an unnamed subflow instance
-    the definition's name; else the type."""
-    d = _definition(node, by_id)
-    return node.get("name") or (d.get("name") if d else None) or node.get("type") or ""
-
-
 def _js_number(v) -> bool:
     """JS `!isNaN(Number(v))` for the values a flow holds (an absent key is NaN)."""
     if isinstance(v, (bool, int, float)):
@@ -69,6 +62,75 @@ def _js_number(v) -> bool:
         return True
     except ValueError:
         return False  # shortcut: "0x10"/"Infinity" read as NaN; Node-RED forms never store them
+
+
+def _js_to_number(v) -> float:
+    """JS `Number(v)` for the values a flow holds (missing/other string: NaN)."""
+    if isinstance(v, (bool, int, float)):
+        return float(v)
+    if isinstance(v, str):
+        try:
+            return float(v.strip() or 0)
+        except ValueError:
+            return math.nan
+    return math.nan
+
+
+def _js_str(v) -> str:
+    """How JS prints `v` in a string concatenation."""
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def _core_label(node: dict) -> str | None:
+    """Label of an unnamed core change/trigger/switch node (Node-RED 5.0.9 label functions), a pure
+    function of the node's JSON; None for any other type.
+
+    shortcut: en-US labels; an editor set to de/fr/es/pt-BR/ru/zh shows other text (no Italian catalog
+    exists, so it falls back to en-US) — add a catalog lookup if a non-English editor is reported"""
+    t = node.get("type")
+    if t == "switch":
+        return "switch"
+    if t == "change":
+        rules = node.get("rules")
+        if isinstance(rules, list):  # an empty list is truthy in JS
+            if len(rules) != 1 or not isinstance(rules[0], dict):
+                return f"change: {len(rules)} rules"
+            r = rules[0]
+            p = re.sub(r"^#:\(\S+?\)::", "", _js_str(r["p"]), flags=re.S) if "p" in r else "undefined"
+            verb = {"set": "set", "change": "change", "move": "move"}.get(r.get("t"), "delete")
+            return f"{verb} {r.get('pt') or 'msg'}.{p}"
+        if rules:
+            return None
+        verb = {"replace": "set", "change": "change", "move": "move"}.get(node.get("action"), "delete")
+        return f"{verb} msg.{_js_str(node['property']) if 'property' in node else 'undefined'}"
+    if t == "trigger":
+        d = _js_to_number(node.get("duration"))
+        units = _js_str(node["units"]) if "units" in node else "undefined"
+        if d > 0:
+            return f"trigger {_js_str(node['duration'])}{units}"
+        if d < 0:
+            return f"resend every {_js_str(-d)}{units}"
+        return "trigger & block"
+    return None
+
+
+def editor_label(node: dict, by_id: dict[str, dict]) -> str | None:
+    """Label text the editor shows without the core suffix (`label_suffix`), or None when the server
+    cannot know it: the name; an unnamed subflow instance's definition name; the label of an unnamed
+    core change/trigger/switch."""
+    d = _definition(node, by_id)
+    return node.get("name") or (d.get("name") if d else None) or _core_label(node)
+
+
+def node_label(node: dict, by_id: dict[str, dict]) -> str:
+    """`editor_label`, else the type."""
+    return editor_label(node, by_id) or node.get("type") or ""
 
 
 def label_suffix(node: dict) -> str:
@@ -97,14 +159,14 @@ def label_suffix(node: dict) -> str:
 def width_known(node: dict, by_id: dict[str, dict]) -> bool:
     """True when `node_size` gives the editor width, not a guess from the type.
 
-    The editor computes the label of an unnamed node in the browser (entity, topic, "set flow.x"),
-    which the server cannot know. Known: a named node, a hidden label, a junction, an unnamed
-    subflow instance whose definition is in `by_id`."""
-    if node.get("name") or node.get("type") == "junction":
+    The editor computes the label of an unnamed palette node in the browser (HA entity, MQTT topic),
+    which the server cannot know. Known: a hidden label, a link node or junction, or any node whose
+    `editor_label` is known (named; unnamed subflow instance with its definition in `by_id`; unnamed
+    core change/trigger/switch)."""
+    if node.get("type") == "junction" or node.get("l") is False \
+            or ("l" not in node and node.get("type") in _LINK_TYPES):
         return True
-    if node.get("l") is False or ("l" not in node and node.get("type") in _LINK_TYPES):
-        return True
-    return _definition(node, by_id) is not None
+    return editor_label(node, by_id) is not None
 
 
 def node_size(node: dict, by_id: dict[str, dict]) -> tuple[int, int]:

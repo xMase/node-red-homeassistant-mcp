@@ -2,7 +2,9 @@ import copy
 import json
 from pathlib import Path
 
-from nrha_mcp.geometry import groups_to_refit, lint, new_findings, node_size, refit
+import pytest
+
+from nrha_mcp.geometry import groups_to_refit, lint, new_findings, node_label, node_size, refit, width_known
 
 FIXTURE = Path(__file__).parent / "fixtures" / "editor_geometry.json"
 
@@ -345,3 +347,50 @@ def test_named_join_is_measured_with_its_count():
     named = {"type": "join", "name": "join 1", "mode": "custom", "count": "1", "wires": [[]]}
     # "join 1 1" crosses a grid step that "join 1" does not (the editor drew 120 px)
     assert node_size(named, {})[0] > node_size({**named, "mode": "auto"}, {})[0]
+
+
+_RULE = lambda **k: {"rules": [k]}  # noqa: E731
+
+
+@pytest.mark.parametrize("node,label", [
+    ({"type": "switch"}, "switch"),
+    ({"type": "change", "action": "replace", "property": "payload"}, "set msg.payload"),
+    ({"type": "change", "action": "change", "property": "p"}, "change msg.p"),
+    ({"type": "change", "action": "move", "property": "p"}, "move msg.p"),
+    ({"type": "change", "action": "delete", "property": "p"}, "delete msg.p"),
+    ({"type": "change", "rules": None, "action": "replace", "property": "a"}, "set msg.a"),
+    ({"type": "change", "rules": False}, "delete msg.undefined"),
+    ({"type": "change"}, "delete msg.undefined"),
+    ({"type": "change", "rules": []}, "change: 0 rules"),
+    ({"type": "change", **_RULE(t="set", p="x", pt="flow")}, "set flow.x"),
+    ({"type": "change", **_RULE(t="change", p="x")}, "change msg.x"),
+    ({"type": "change", **_RULE(t="move", p="x", pt="")}, "move msg.x"),
+    ({"type": "change", **_RULE(t="delete", p="x")}, "delete msg.x"),
+    ({"type": "change", **_RULE(t="set", p="#:(file)::k", pt="flow")}, "set flow.k"),
+    ({"type": "change", **_RULE(t="set")}, "set msg.undefined"),
+    ({"type": "change", "rules": [{}, {}]}, "change: 2 rules"),
+    ({"type": "trigger", "duration": "250", "units": "ms"}, "trigger 250ms"),
+    ({"type": "trigger", "duration": 5.0, "units": "s"}, "trigger 5s"),
+    ({"type": "trigger", "duration": "1.50", "units": "s"}, "trigger 1.50s"),
+    ({"type": "trigger", "duration": "-5", "units": "s"}, "resend every 5s"),
+    ({"type": "trigger", "duration": "-2.5", "units": "min"}, "resend every 2.5min"),
+    ({"type": "trigger", "duration": "5"}, "trigger 5undefined"),
+    ({"type": "trigger", "duration": "", "units": "s"}, "trigger & block"),
+    ({"type": "trigger", "duration": "0", "units": "s"}, "trigger & block"),
+    ({"type": "trigger", "units": "s"}, "trigger & block"),
+    ({"type": "trigger", "duration": "abc", "units": "s"}, "trigger & block"),
+])
+def test_node_label_unnamed_core(node, label):
+    assert node_label(node, {}) == label
+    assert width_known(node, {})
+
+
+def test_node_label_name_wins_and_unknown_falls_back_to_type():
+    assert node_label({"type": "change", "name": "mine"}, {}) == "mine"
+    assert node_label({"type": "ha-wait-until"}, {}) == "ha-wait-until"
+
+
+@pytest.mark.parametrize("t", ["ha-wait-until", "server-state-changed"])
+def test_width_known_unnamed_palette_type_is_false(t):
+    assert not width_known({"type": t}, {})
+    assert width_known({"type": t, "name": "x"}, {})

@@ -238,7 +238,7 @@ async def nr_get_runtime_events(window_ms: int = 2000, max_messages: int = 100) 
 
 @mcp.tool()
 async def nr_layout_check(flow: str | None = None) -> str:
-    """Read-only layout report per tab/subflow: overlaps, group boxes not covering members, stray nodes, size ratio, ungrouped count, `estimated_width` (ids of nodes whose editor width the server can only estimate: unnamed, label computed in the browser); worst first."""
+    """Read-only layout report per tab/subflow: overlaps, group boxes not covering members, stray nodes, size ratio, ungrouped count, `estimated_width` (ids of nodes whose editor width the server can only estimate: unnamed palette node whose label is computed in the browser, e.g. HA entity or MQTT topic; unnamed core change/trigger/switch are known); worst first."""
     return await _wrap(lambda: layout.layout_check(client, flow))
 
 
@@ -259,7 +259,7 @@ async def nr_validate_flow(nodes: list[dict] | None = None) -> str:
 # ---- mutating (confirm-gated) ----
 @mcp.tool()
 async def nr_tidy_layout(flow: str, group: str | None = None, confirm: bool = False) -> str:
-    """Re-lay out nodes inside each group (or one group) left→right by wires, resize group boxes, move stray nodes out of foreign groups, align top-level groups whose left edges are within 40 px to one x, keep top-level groups at least 40 px from the left and top canvas edges; pushes content down (a group beside another on its right: right) if that brings groups within 40 px or into overlap. Changes only x/y/w/h. Node widths come from `name` plus the suffix the editor adds to core inject/debug/join/batch labels (an unnamed subflow instance: the subflow definition's name); a group with an unnamed member whose editor label the server cannot know (HA entity id, MQTT topic, `set flow.x`) is not re-laid out: it keeps its nodes and box (it may still move as a whole) and is listed in `skipped_unmeasured`; name those nodes to have the group tidied. Groups without layout-check findings are re-laid out too (the check does not see wire order): pass `group` to keep hand-laid groups as they are. Confirm-gated, backup-first."""
+    """Re-lay out nodes inside each group (or one group) left→right by wires, resize group boxes, move stray nodes out of foreign groups, align top-level groups whose left edges are within 40 px to one x, keep top-level groups at least 40 px from the left and top canvas edges; pushes content down (a group beside another on its right: right) if that brings groups within 40 px or into overlap. Changes only x/y/w/h. Node widths come from `name` plus the suffix the editor adds to core inject/debug/join/batch labels (an unnamed subflow instance: the subflow definition's name; an unnamed core change/trigger/switch: its en-US editor label); a group with an unnamed member whose editor label the server cannot know (HA entity id, MQTT topic) is not re-laid out: it keeps its nodes and box (it may still move as a whole) and is listed in `skipped_unmeasured`; name those nodes to have the group tidied. Groups without layout-check findings are re-laid out too (the check does not see wire order): pass `group` to keep hand-laid groups as they are. Confirm-gated, backup-first."""
     return await _wrap(lambda: layout.tidy_layout(client, store, settings, flow=flow, group=group, confirm=confirm))
 
 
