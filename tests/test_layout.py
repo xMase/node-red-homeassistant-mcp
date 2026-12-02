@@ -1642,3 +1642,46 @@ async def test_tidy_node_with_missing_group_moves_as_ungrouped(settings_auto):
     assert not [f for f in geometry.lint(c._flows, "t") if "d" in f["ids"]]
     assert not geometry._overlap(geometry.node_rect(got["d"], got),
                                  (got["G"]["x"], got["G"]["y"], got["G"]["x"] + got["G"]["w"], got["G"]["y"] + got["G"]["h"]))
+
+
+# ---- D7: a pair already under the gutter must not lose a whole grid cell ----
+
+def _stacked_38(a_ys, lift_to=None):
+    """Groups A above B, B's box top exactly 38 px below A's (a pre-existing sub-gutter gap)."""
+    fl = [{"id": "t", "type": "tab", "label": "T"},
+          {"id": "A", "type": "group", "z": "t", "name": "A", "nodes": [f"a{i}" for i in range(len(a_ys))]},
+          {"id": "B", "type": "group", "z": "t", "name": "B", "nodes": ["b0"]}]
+    fl += [{"id": f"a{i}", "type": "function", "name": "f", "z": "t", "g": "A", "x": 200, "y": y, "wires": [[]]}
+           for i, y in enumerate(a_ys)]
+    fl += [{"id": "b0", "type": "function", "name": "f", "z": "t", "g": "B", "x": 200, "y": 0, "wires": [[]]}]
+    by_id = {n["id"]: n for n in fl}
+    ra = geometry.member_box(by_id, by_id["A"])
+    by_id["A"].update(x=ra[0], y=ra[1], w=ra[2] - ra[0], h=ra[3] - ra[1])
+    by_id["b0"]["y"] = 20 * round((ra[3] + 38 + geometry.GROUP_PAD + geometry.NODE_H / 2) / 20)
+    rb = geometry.member_box(by_id, by_id["B"])
+    by_id["B"].update(x=rb[0], y=ra[3] + 38, w=rb[2] - rb[0], h=rb[3] - ra[3] - 38)
+    if lift_to is not None:
+        dy = lift_to - by_id["A"]["y"]
+        for n in fl:
+            if n.get("id") in ("A", "a0", "B", "b0"):
+                n["y"] += dy
+    return fl
+
+
+def _gap(fl):
+    by = {n["id"]: n for n in fl}
+    return by["B"]["y"] - by["A"]["y"] - by["A"]["h"]
+
+
+async def test_tidy_top_edge_move_keeps_gutter_to_group_below(settings_auto):
+    fl = _stacked_38([100], lift_to=39)
+    assert _gap(fl) == 38
+    got = await _tidy_result(settings_auto, fl)
+    assert {n["id"]: n for n in got}["A"]["y"] >= layout.MARGIN
+    assert _gap(got) >= layout.GUTTER
+
+
+async def test_tidy_growth_by_one_cell_keeps_gutter_to_group_below(settings_auto):
+    fl = _stacked_38([100, 160])
+    assert _gap(fl) == 38
+    assert _gap(await _tidy_result(settings_auto, fl)) >= layout.GUTTER

@@ -554,9 +554,10 @@ def _push_level(before: list[dict], result: list[dict], cid: str, pid: str | Non
                 bn = union([old.get(m["id"]) for m in mem]) if all(old.get(m["id"]) for m in mem) else None
                 bo = union([old.get(m["id"]) for m in omem]) if all(old.get(m["id"]) for m in omem) else None
                 def worse(g):  # the pair is within `g` now and was not, or has got deeper
-                    # one grid cell of slack: refit can grow a stored box by a few px without any real change
+                    # less than one grid cell of slack: refit can grow a stored box by a few px without any real
+                    # change, while every tidy move (align, push, top edge) is a whole grid cell
                     return near(rn, ro, g) and not (bn and bo and near(bn, bo, g)
-                                                    and depth(rn, ro) <= depth(bn, bo) + geometry.GRID)
+                                                    and depth(rn, ro) < depth(bn, bo) + geometry.GRID)
 
                 # above or below: the gap moves the item down; beside it, on the right: the gap moves it right
                 if worse(0) or (rn[0] < ro[2] and ro[0] < rn[2] and worse(gap)):

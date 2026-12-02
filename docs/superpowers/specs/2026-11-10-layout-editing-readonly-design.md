@@ -228,7 +228,7 @@ deeper (2026-11-30). Items of a level are its groups plus its ungrouped nodes; t
 otherwise) moves, with all its descendants, by the smallest multiple of 20 px that clears it: down when it
 overlaps or sits above or below within the gap; right when it sits beside the placed item, on its right, within
 the gap (2026-12-01; before, a side pair collided only on a real overlap, 2026-11-30). A side neighbour never
-jumps below. An item at a corner collides only when they overlap. A pair that already overlapped in the input is left alone unless it got deeper. The gate
+jumps below. An item at a corner collides only when they overlap. A pair that already overlapped in the input is left alone unless it got deeper by a grid cell or more (less is refit jitter; every tidy move is a whole cell). The gate
 therefore never refuses them for an overlap they caused, and the rest of the arrangement stays put. `nr_tidy_layout` skips groups that contain a nested group (it tidies the children) and
 lists them in its result.
 
