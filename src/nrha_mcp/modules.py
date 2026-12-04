@@ -7,7 +7,8 @@ async def get_installed_modules(client: NRClient, query: str | None) -> dict:
     raw = await client.get_nodes()
     modules = []
     for mod in raw:
-        name = mod.get("name", mod.get("id", "unknown"))
+        # GET /nodes lists node sets: "module" is the npm package, "name" only the set inside it
+        name = mod.get("module") or mod.get("name") or mod.get("id", "unknown")
         version = mod.get("version", "?")
         types = mod.get("types", [])
         if not types and "nodes" in mod:

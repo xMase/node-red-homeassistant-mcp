@@ -8,12 +8,13 @@ from nrha_mcp.client import NRError
 @pytest.mark.asyncio
 async def test_list_modules_filters(fake_client):
     fake_client.nodes = [
-        {"name": "node-red", "version": "3", "types": ["inject", "debug"]},
-        {"name": "node-red-contrib-home-assistant-websocket", "version": "0.6", "types": ["server", "api-call-service"]},
+        {"id": "node-red/inject", "name": "inject", "module": "node-red", "version": "3", "types": ["inject"]},
+        {"id": "node-red-contrib-home-assistant-websocket/all", "name": "all",
+         "module": "node-red-contrib-home-assistant-websocket", "version": "0.6", "types": ["server", "api-call-service"]},
     ]
     res = await modules.get_installed_modules(fake_client, "home-assistant")
     assert res["total"] == 1
-    assert res["modules"][0]["name"].endswith("websocket")
+    assert res["modules"][0]["name"] == "node-red-contrib-home-assistant-websocket"
 
 
 @pytest.mark.asyncio
