@@ -197,10 +197,12 @@ def test_group_without_named_comment_is_a_warning_not_an_error():
              {"id": "c3", "type": "comment", "z": "t1", "g": "g3", "name": "Turns on the porch light"},
              {"id": "g1", "type": "group", "z": "t1", "nodes": ["c1"]},
              {"id": "g2", "type": "group", "z": "t1", "nodes": [], "info": "not shown on the canvas"},
-             {"id": "g3", "type": "group", "z": "t1", "nodes": ["c3"]}]
+             {"id": "g3", "type": "group", "z": "t1", "nodes": ["c3"]},
+             {"id": "g4", "type": "group", "z": "t1", "nodes": [], "name": "Porch light"},
+             {"id": "g5", "type": "group", "z": "t1", "nodes": [], "name": "  "}]
     res = validate_flows(flows)
     assert res["valid"] is True
-    assert sorted(w["node_id"] for w in res["warnings"] if w["code"] == "group_no_description") == ["g1", "g2"]
+    assert sorted(w["node_id"] for w in res["warnings"] if w["code"] == "group_no_description") == ["g1", "g2", "g5"]
 
 
 def _unused(flows):

@@ -227,10 +227,10 @@ def validate_flows(flows, *, focus_ids=None, registered_types=None):
                 if member not in ids:
                     errors.append(_finding("group_member_missing", nid,
                                            f"Group '{nid}' lists missing member '{member}'", focus_ids))
-            if not named_comments.intersection(n.get("nodes") or []):
-                # id only in the message: the gate keys on it, so a rename must not make it new
+            if not (n.get("name") or "").strip() and not named_comments.intersection(n.get("nodes") or []):
+                # a named group needs no comment that repeats it; id only in the message: the gate keys on it
                 warnings.append(_finding("group_no_description", nid,
-                                         f"Group '{nid}' has no named comment node describing it", focus_ids))
+                                         f"Group '{nid}' has neither a name nor a named comment node", focus_ids))
         # warnings (heuristic)
         if (registered_types is not None and ntype
                 and ntype not in _STRUCTURAL_TYPES and not ntype.startswith("subflow:")
